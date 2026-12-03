@@ -25,10 +25,18 @@ use PhpOffice\PhpSpreadsheet\Exception as SpreadsheetException;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Reader\Exception as ReaderException;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use Throwable;
 
 class LegacyLeadImportService
 {
+    public const SOURCE_MANUAL = 'Importação histórica';
+
+    public const SOURCE_SHEET = 'Planilha Google';
+
+    public const SHEET_REASON = 'Importação automática da planilha do colégio';
+
     /**
      * @var array<string, string>
      */
@@ -84,6 +92,39 @@ class LegacyLeadImportService
             ]);
         }
 
+        return $this->importFile($path, $unitId, $userId);
+    }
+
+    /**
+     * $fillOnly is the daily Google spreadsheet import (D-042): new leads are
+     * created, but existing ones only get empty fields filled and comments
+     * appended, so what was changed in the system is never overwritten.
+     * $dryRun runs everything and rolls the transaction back.
+     *
+     * @return array{
+     *     created: int,
+     *     updated: int,
+     *     sellers_created: int,
+     *     appointments_created: int,
+     *     appointments_updated: int,
+     *     visits_created: int,
+     *     visits_updated: int,
+     *     imported_without_date: int,
+     *     imported_without_contact: int,
+     *     failed_rows: list<string>,
+     *     raw_value_warnings: list<string>,
+     *     unmatched_series: array<string, int>
+     * }
+     */
+    public function importFile(
+        string $path,
+        int $unitId,
+        ?int $userId = null,
+        bool $fillOnly = false,
+        bool $dryRun = false,
+    ): array {
+        $source = $fillOnly ? self::SOURCE_SHEET : self::SOURCE_MANUAL;
+
         try {
             $reader = IOFactory::createReaderForFile($path);
             $reader->setReadDataOnly(true);
@@ -94,9 +135,7 @@ class LegacyLeadImportService
             ]);
         }
 
-        $worksheet = $spreadsheet->getActiveSheet();
-        $columns = $this->columnIndexes($worksheet->getHighestDataColumn());
-        $headerIndexes = $this->headerIndexes($worksheet, $columns);
+        [$worksheet, $headerIndexes] = $this->worksheetWithHeaders($spreadsheet);
         $catalogs = $this->catalogs();
         $rows = [];
         $failedRows = [];
@@ -157,13 +196,15 @@ class LegacyLeadImportService
             }
         }
 
-        return DB::transaction(function () use (
+        $run = function () use (
             $rows,
             $unitId,
             $userId,
             $failedRows,
             $rawValueWarnings,
             $unmatchedSeries,
+            $fillOnly,
+            $source,
         ): array {
             $unit = Unidade::query()->whereKey($unitId)->lockForUpdate()->firstOrFail();
 
@@ -201,6 +242,14 @@ class LegacyLeadImportService
             ];
 
             foreach ($rows as $row) {
+                // A row without phone or e-mail can never be matched again, so
+                // a daily run would create it once more every day (D-042).
+                if ($fillOnly && $row['phones'] === [] && $row['email_key'] === '') {
+                    $result['failed_rows'][] = "Linha {$row['row_number']}: sem telefone e sem e-mail; não importada na rotina diária para evitar leads duplicadas.";
+
+                    continue;
+                }
+
                 $ambiguous = false;
                 $lead = $this->findLead(
                     $row,
@@ -224,7 +273,7 @@ class LegacyLeadImportService
                 if ($lead === null) {
                     $lead = new Lead;
                     $lead->unidade()->associate($unit);
-                    $lead->origem = 'Importação histórica';
+                    $lead->origem = $source;
                     $lead->data = $historicalDate;
                     if ($historicalDate !== null) {
                         $lead->setCreatedAt($historicalDate);
@@ -260,10 +309,12 @@ class LegacyLeadImportService
                         $phoneContactIndex,
                         $emailContactIndex,
                     );
-                    if ($historicalDate !== null) {
+                    if ($historicalDate !== null && (! $fillOnly || $lead->data === null)) {
                         $lead->data = $historicalDate;
                     }
-                    $fields = $row['fields'];
+                    $fields = $fillOnly
+                        ? $this->onlyEmptyFields($lead, $row['fields'])
+                        : $row['fields'];
                     if (isset($fields['observacoes']) && $lead->observacoes !== null) {
                         $fields['observacoes'] = implode("\n", array_values(array_unique(array_filter([
                             ...explode("\n", $lead->observacoes),
@@ -273,7 +324,7 @@ class LegacyLeadImportService
                     $lead->fill($fields);
                 }
 
-                if ($row['seller_name'] !== '') {
+                if ($row['seller_name'] !== '' && (! $fillOnly || $lead->vendedor_id === null)) {
                     $seller = $this->resolveSeller(
                         $row['seller_name'],
                         $unitId,
@@ -287,7 +338,7 @@ class LegacyLeadImportService
 
                 if ($isNew) {
                     $result['created']++;
-                } else {
+                } elseif (! $fillOnly || $lead->wasChanged()) {
                     $result['updated']++;
                 }
 
@@ -301,7 +352,12 @@ class LegacyLeadImportService
                 );
 
                 if (! $isNew && $lead->wasChanged()) {
-                    $this->recordImportedLeadChanges($lead, $original, $userId);
+                    $this->recordImportedLeadChanges(
+                        $lead,
+                        $original,
+                        $userId,
+                        $fillOnly ? self::SHEET_REASON : null,
+                    );
                 }
 
                 $result['imported_without_date'] += $row['data'] === null ? 1 : 0;
@@ -309,9 +365,19 @@ class LegacyLeadImportService
 
                 $appointment = null;
 
-                if ($row['appointment_date'] instanceof CarbonImmutable) {
-                    $appointment = $lead->agendamentos()
-                        ->where('fonte', 'Importação histórica')
+                // In fill-only mode an appointment or visit already on that day,
+                // from any source, is left as it is.
+                $existingAppointment = $fillOnly && $row['appointment_date'] instanceof CarbonImmutable
+                    ? $lead->agendamentos()
+                        ->whereDate('data', $row['appointment_date']->toDateString())
+                        ->first()
+                    : null;
+
+                if ($existingAppointment !== null) {
+                    $appointment = $existingAppointment;
+                } elseif ($row['appointment_date'] instanceof CarbonImmutable) {
+                    $appointment = $fillOnly ? null : $lead->agendamentos()
+                        ->where('fonte', self::SOURCE_MANUAL)
                         ->whereDate('data', $row['appointment_date']->toDateString())
                         ->first();
                     $appointmentWasNew = $appointment === null;
@@ -329,7 +395,7 @@ class LegacyLeadImportService
                         'status' => $row['visit_date'] instanceof CarbonImmutable
                             ? 'Compareceu'
                             : 'Agendado',
-                        'fonte' => 'Importação histórica',
+                        'fonte' => $source,
                     ]);
                     $appointment->save();
 
@@ -340,16 +406,24 @@ class LegacyLeadImportService
                     }
                 }
 
-                if ($row['visit_date'] instanceof CarbonImmutable) {
-                    $visit = Visita::query()
+                $visitExists = $fillOnly
+                    && $row['visit_date'] instanceof CarbonImmutable
+                    && Visita::query()
                         ->where('lead_id', $lead->id)
                         ->whereDate('data', $row['visit_date']->toDateString())
-                        ->where('fonte', 'Importação histórica')
+                        ->exists();
+
+                if (! $visitExists && $row['visit_date'] instanceof CarbonImmutable) {
+                    $visit = $fillOnly ? null : Visita::query()
+                        ->where('lead_id', $lead->id)
+                        ->whereDate('data', $row['visit_date']->toDateString())
+                        ->where('fonte', self::SOURCE_MANUAL)
                         ->first();
                     $visitWasNew = $visit === null;
                     $visit ??= new Visita;
                     $visitStatus = $this->visitStatus($row['status_name']);
-                    $linkAppointment = $appointment !== null;
+                    $linkAppointment = $appointment !== null
+                        && (! $fillOnly || $appointment->visita_id === null);
 
                     if (
                         $appointment?->visita_id !== null
@@ -357,7 +431,7 @@ class LegacyLeadImportService
                     ) {
                         $previousVisit = Visita::query()->find($appointment->visita_id);
 
-                        if ($previousVisit?->fonte === 'Importação histórica') {
+                        if ($previousVisit?->fonte === self::SOURCE_MANUAL) {
                             $previousVisit->agendamento_id = null;
                             $previousVisit->save();
                         } else {
@@ -378,7 +452,7 @@ class LegacyLeadImportService
                         'idade' => $lead->idade,
                         'serie' => $row['serie_name'] ?? $visit->serie,
                         'situacao' => $visitStatus,
-                        'fonte' => 'Importação histórica',
+                        'fonte' => $source,
                         'status' => $visitStatus,
                         'observacoes' => $row['observations'] ?? $visit->observacoes,
                         'retorno_data' => $row['return_date'] ?? $visit->retorno_data,
@@ -404,7 +478,82 @@ class LegacyLeadImportService
             }
 
             return $result;
-        });
+        };
+
+        DB::beginTransaction();
+
+        try {
+            $result = $run();
+        } catch (Throwable $exception) {
+            DB::rollBack();
+
+            throw $exception;
+        }
+
+        if ($dryRun) {
+            DB::rollBack();
+        } else {
+            DB::commit();
+        }
+
+        return $result;
+    }
+
+    /**
+     * Keeps only the fields the lead has empty, plus comments merged with the
+     * existing ones (D-042).
+     *
+     * @param  array<string, mixed>  $fields
+     * @return array<string, mixed>
+     */
+    private function onlyEmptyFields(Lead $lead, array $fields): array
+    {
+        $kept = [];
+
+        foreach ($fields as $field => $value) {
+            if ($field === 'observacoes') {
+                $kept[$field] = $value;
+
+                continue;
+            }
+
+            $current = $lead->getAttribute($field);
+
+            if ($current === null || $current === '') {
+                $kept[$field] = $value;
+            }
+        }
+
+        return $kept;
+    }
+
+    /**
+     * The manual importer reads the active sheet. An exported Google file may
+     * open on another tab, so the first sheet with every column is used.
+     *
+     * @return array{0: Worksheet, 1: array<string, int>}
+     */
+    private function worksheetWithHeaders(Spreadsheet $spreadsheet): array
+    {
+        $active = $spreadsheet->getActiveSheet();
+
+        try {
+            return [$active, $this->headerIndexes($active, $this->columnIndexes($active->getHighestDataColumn()))];
+        } catch (ValidationException $missingColumn) {
+            foreach ($spreadsheet->getWorksheetIterator() as $worksheet) {
+                if ($worksheet === $active) {
+                    continue;
+                }
+
+                try {
+                    return [$worksheet, $this->headerIndexes($worksheet, $this->columnIndexes($worksheet->getHighestDataColumn()))];
+                } catch (ValidationException) {
+                    continue;
+                }
+            }
+
+            throw $missingColumn;
+        }
     }
 
     /**
@@ -565,7 +714,9 @@ class LegacyLeadImportService
 
         $serieName = $this->cellString($cells['serie']);
         $serieKey = $this->normalizeLabel($serieName);
-        $serie = $serieName === '' ? null : ($catalogs['series'][$serieKey] ?? null);
+        $serie = $serieName === ''
+            ? null
+            : ($catalogs['series'][$serieKey] ?? $this->matchSerieVariant($serieName, $catalogs['series']));
 
         if ($serieName !== '' && $serie === null) {
             $unmatchedSeries[$serieName] = ($unmatchedSeries[$serieName] ?? 0) + 1;
@@ -662,6 +813,32 @@ class LegacyLeadImportService
             'status_name' => $statusName,
             'serie_name' => $serieName !== '' ? $serieName : null,
         ];
+    }
+
+    /**
+     * Second try for the Turma column, for the ways schools write grades:
+     * "6 ºano", "2 º ano", "4º", "5° A" → "N ano"; "1º EM", "3°EM" → "N Série".
+     * Ambiguous values ("Pré", "3 anos", two grades in one cell) stay unmatched.
+     *
+     * @param  array<string, array{id: int, name: string}>  $series
+     * @return array{id: int, name: string}|null
+     */
+    private function matchSerieVariant(string $name, array $series): ?array
+    {
+        $text = mb_strtolower(Str::ascii(trim($name)));
+        // "º" becomes "o" and "°" disappears in ASCII: drop the ordinal marker.
+        $text = (string) preg_replace('/(\d)\s*o(?=\s|$|ano|serie|em)/u', '$1 ', $text);
+        $text = trim((string) preg_replace('/\s+/u', ' ', $text));
+
+        if (preg_match('/^(\d)\s*(?:em|ensino medio)$/u', $text, $matches)) {
+            $text = "{$matches[1]} serie";
+        } elseif (preg_match('/^(\d)(?:\s*ano|\s+[a-z])?$/u', $text, $matches)) {
+            $text = "{$matches[1]} ano";
+        } else {
+            return null;
+        }
+
+        return $series[$this->normalizeLabel($text)] ?? null;
     }
 
     /**
@@ -886,7 +1063,7 @@ class LegacyLeadImportService
     /**
      * @param  array<string, mixed>  $original
      */
-    private function recordImportedLeadChanges(Lead $lead, array $original, ?int $userId): void
+    private function recordImportedLeadChanges(Lead $lead, array $original, ?int $userId, ?string $reason = null): void
     {
         $labels = [
             'vendedor_id' => 'Vendedor',
@@ -922,6 +1099,10 @@ class LegacyLeadImportService
                 'old' => $this->historyValue($field, $original[$field] ?? null),
                 'new' => $this->historyValue($field, $updated[$field]),
             ];
+        }
+
+        if ($changes !== [] && $reason !== null) {
+            $changes[] = ['field' => 'Origem da alteração', 'old' => null, 'new' => $reason];
         }
 
         if ($changes !== []) {
