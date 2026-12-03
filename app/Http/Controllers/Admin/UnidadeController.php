@@ -6,6 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\SellfluxAtendente;
 use App\Models\Unidade;
 use App\Models\User;
+use App\Support\GoogleSheets\GoogleCredentialsMissing;
+use App\Support\GoogleSheets\GoogleDriveClient;
+use App\Support\GoogleSheets\GoogleDriveRequestFailed;
+use App\Support\LegacyLeadImportService;
 use App\Support\SellFlux\SellFluxClient;
 use App\Support\SellFlux\SellFluxRequestFailed;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -32,7 +36,7 @@ class UnidadeController extends Controller
                 ->orderBy('nome')
                 ->withCount(['sellfluxAtendentes as atendentes_pendentes' => fn ($query) => $query
                     ->where('situacao', SellfluxAtendente::PENDENTE)])
-                ->get(['id', 'nome', 'ativo', 'sellflux_token', 'sellflux_project_id', 'sellflux_token_updated_at'])
+                ->get(['id', 'nome', 'ativo', 'sellflux_token', 'sellflux_project_id', 'sellflux_token_updated_at', 'planilha_google_id', 'planilha_importada_em'])
                 ->map(fn (Unidade $unit): array => [
                     'id' => $unit->id,
                     'nome' => $unit->nome,
@@ -41,7 +45,13 @@ class UnidadeController extends Controller
                     'sellflux_projeto' => $unit->sellflux_project_id,
                     'sellflux_atualizado_em' => $unit->sellflux_token_updated_at?->format('d/m/Y H:i'),
                     'atendentes_pendentes' => (int) $unit->getAttribute('atendentes_pendentes'),
+                    'planilha_url' => $unit->planilha_google_id !== null
+                        ? 'https://docs.google.com/spreadsheets/d/'.$unit->planilha_google_id
+                        : null,
+                    'planilha_importada_em' => $unit->planilha_importada_em?->format('d/m/Y H:i'),
                 ]),
+            'googleServiceAccount' => GoogleDriveClient::serviceAccountEmail(),
+            'googleImportEnabled' => (bool) config('services.google_sheets.import_enabled'),
         ]);
     }
 
@@ -50,9 +60,11 @@ class UnidadeController extends Controller
         $data = $request->validate([
             'nome' => ['required', 'string', 'max:255', 'unique:unidades,nome'],
             ...$this->tokenRules(),
+            ...$this->sheetRules(),
         ]);
 
         $unit = new Unidade(['nome' => $data['nome']]);
+        $this->applySheet($unit, $data);
         $confirmed = $this->applyToken($unit, $data, $this->authenticatedUser($request));
         $unit->save();
 
@@ -67,9 +79,11 @@ class UnidadeController extends Controller
                 Rule::unique('unidades', 'nome')->ignore($unidade->id),
             ],
             ...$this->tokenRules(),
+            ...$this->sheetRules(),
         ]);
 
         $unidade->fill(['nome' => $data['nome']]);
+        $this->applySheet($unidade, $data);
         $confirmed = $this->applyToken($unidade, $data, $this->authenticatedUser($request));
         $unidade->save();
 
@@ -125,6 +139,83 @@ class UnidadeController extends Controller
 
         return back()->with('success', 'Conexão com a SellFlux funcionando: token aceito, leads e atendimentos acessíveis'
             .($projectId !== null ? " (projeto {$projectId})." : '.'));
+    }
+
+    /**
+     * Downloads the unit's spreadsheet as the service account and runs a
+     * simulation of the daily import (D-042). Only counts reach the page.
+     */
+    public function testSheet(Unidade $unidade, LegacyLeadImportService $importer): RedirectResponse
+    {
+        if ($unidade->planilha_google_id === null) {
+            return back()->with('warning', 'Esta unidade não tem planilha Google cadastrada.');
+        }
+
+        $path = tempnam(sys_get_temp_dir(), 'planilha-');
+        abort_if($path === false, 500);
+
+        try {
+            $name = GoogleDriveClient::fromConfig()->downloadSpreadsheet($unidade->planilha_google_id, $path);
+            $result = $importer->importFile($path, $unidade->id, null, fillOnly: true, dryRun: true);
+        } catch (GoogleCredentialsMissing $exception) {
+            return back()->with('warning', $exception->getMessage());
+        } catch (GoogleDriveRequestFailed $exception) {
+            return back()->with('warning', $exception->describe(GoogleDriveClient::serviceAccountEmail()));
+        } catch (ValidationException $exception) {
+            return back()->with('warning', 'A planilha foi baixada, mas não pôde ser lida: '.collect($exception->errors())->flatten()->first());
+        } finally {
+            @unlink($path);
+        }
+
+        return back()->with('success', sprintf(
+            'Planilha "%s" acessível. Simulação da importação: %d lead(s) seriam criadas, %d completadas, %d agendamento(s) e %d visita(s) criados%s.',
+            $name,
+            $result['created'],
+            $result['updated'],
+            $result['appointments_created'],
+            $result['visits_created'],
+            $result['failed_rows'] === [] ? '' : '; '.count($result['failed_rows']).' linha(s) precisariam de revisão',
+        ));
+    }
+
+    /**
+     * @return array<string, array<int, string>>
+     */
+    private function sheetRules(): array
+    {
+        return [
+            'planilha_google' => ['nullable', 'string', 'max:500'],
+        ];
+    }
+
+    /**
+     * Accepts the spreadsheet link or id; an empty field removes it.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function applySheet(Unidade $unit, array $data): void
+    {
+        if (! array_key_exists('planilha_google', $data)) {
+            return;
+        }
+
+        $value = $data['planilha_google'];
+
+        if (! is_string($value) || trim($value) === '') {
+            $unit->forceFill(['planilha_google_id' => null]);
+
+            return;
+        }
+
+        $fileId = GoogleDriveClient::fileIdFrom($value);
+
+        if ($fileId === null) {
+            throw ValidationException::withMessages([
+                'planilha_google' => 'Cole o link da planilha do Google (docs.google.com/spreadsheets/d/...).',
+            ]);
+        }
+
+        $unit->forceFill(['planilha_google_id' => $fileId]);
     }
 
     /**

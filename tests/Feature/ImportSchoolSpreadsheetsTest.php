@@ -1,0 +1,415 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Agendamento;
+use App\Models\Lead;
+use App\Models\LeadHistory;
+use App\Models\LeadStatus;
+use App\Models\Serie;
+use App\Models\Unidade;
+use App\Models\User;
+use App\Models\Vendedor;
+use App\Models\Visita;
+use App\Support\GoogleSheets\GoogleDriveClient;
+use App\Support\LegacyLeadImportService;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
+use Inertia\Testing\AssertableInertia as Assert;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Tests\TestCase;
+
+class ImportSchoolSpreadsheetsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const FILE_ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
+
+    private const SERVICE_ACCOUNT = 'importador@liceu-teste.iam.gserviceaccount.com';
+
+    private const HEADERS = [
+        'STATUS', 'Data', 'Atendente', 'Canal MKT', 'Canal Contato', 'Nome Responsável',
+        'Celular 1 Responsável (Mãe)', 'E-Mail Responsável', 'Nome do Aluno', 'Data Nascimento',
+        'Idade', 'Ciclo', 'Turma', 'Turno', 'Data Agendamento', 'Hora Agendada', 'Data Visita',
+        'Hora Visita', 'Data Retorno', 'Desconto (%)', 'Celular 2 Responsável (Pai)',
+        'Data Matricula', 'Comentário',
+    ];
+
+    private Unidade $unit;
+
+    private string $credentialsPath;
+
+    /** @var list<array<string, mixed>> */
+    private array $sheetRows = [];
+
+    private string $mimeType = GoogleDriveClient::NATIVE_SHEET;
+
+    private ?int $driveStatus = null;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Sleep::fake();
+        Cache::flush();
+        Storage::fake('local');
+        $this->writeCredentials();
+        // Http::fake would also catch the Inertia SSR call.
+        config(['services.google_sheets.import_enabled' => true, 'inertia.ssr.enabled' => false]);
+
+        $this->unit = Unidade::query()->create(['nome' => 'Centro']);
+        $this->unit->forceFill(['planilha_google_id' => self::FILE_ID])->save();
+
+        Http::fake(function (Request $request) {
+            if (str_starts_with($request->url(), 'https://oauth2.googleapis.com/token')) {
+                return Http::response(['access_token' => 'google-token', 'expires_in' => 3600]);
+            }
+
+            if ($this->driveStatus !== null) {
+                return Http::response(['error' => ['message' => 'File not found']], $this->driveStatus);
+            }
+
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+            if ($path === '/drive/v3/files/'.self::FILE_ID) {
+                parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+                return ($query['alt'] ?? null) === 'media'
+                    ? Http::response($this->workbookContents())
+                    : Http::response(['id' => self::FILE_ID, 'name' => 'Leads Centro', 'mimeType' => $this->mimeType]);
+            }
+
+            if ($path === '/drive/v3/files/'.self::FILE_ID.'/export') {
+                return Http::response($this->workbookContents());
+            }
+
+            return Http::response(['error' => ['message' => 'not faked']], 404);
+        });
+    }
+
+    protected function tearDown(): void
+    {
+        @unlink($this->credentialsPath);
+
+        parent::tearDown();
+    }
+
+    public function test_new_leads_are_created_from_the_google_spreadsheet(): void
+    {
+        $status = LeadStatus::query()->create(['nome' => 'Atendendo']);
+        $this->sheetRows = [$this->row()];
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $lead = Lead::query()->sole();
+        $this->assertSame(LegacyLeadImportService::SOURCE_SHEET, $lead->origem);
+        $this->assertSame($status->id, $lead->status_id);
+        $this->assertSame('Regina', Vendedor::query()->findOrFail($lead->vendedor_id)->nome);
+        $this->assertSame(LegacyLeadImportService::SOURCE_SHEET, Agendamento::query()->sole()->fonte);
+        $this->assertSame(LegacyLeadImportService::SOURCE_SHEET, Visita::query()->sole()->fonte);
+        $this->assertNotNull($this->unit->refresh()->planilha_importada_em);
+        $this->assertCount(1, Storage::disk('local')->files('importacoes-planilhas'));
+
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/export')
+            && str_contains($request->url(), urlencode(GoogleDriveClient::XLSX))
+            && $request->header('Authorization')[0] === 'Bearer google-token');
+    }
+
+    public function test_existing_leads_only_get_empty_fields_filled_and_comments_appended(): void
+    {
+        $inSystem = LeadStatus::query()->create(['nome' => 'Matriculado']);
+        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        $seller = Vendedor::query()->create(['unidade_id' => $this->unit->id, 'nome' => 'Carla', 'ativo' => true]);
+        $lead = Lead::query()->create([
+            'unidade_id' => $this->unit->id,
+            'vendedor_id' => $seller->id,
+            'status_id' => $inSystem->id,
+            'responsavel' => 'Maria de Souza',
+            'telefone' => '11988887777',
+            'aluno' => 'Pedro de Souza',
+            'canal_mkt' => 'Instagram',
+            'observacoes' => 'Anotado no sistema',
+        ]);
+        $this->sheetRows = [$this->row(['Data Agendamento' => '', 'Data Visita' => ''])];
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $lead->refresh();
+        $this->assertDatabaseCount('leads', 1);
+        $this->assertSame($inSystem->id, $lead->status_id);
+        $this->assertSame($seller->id, $lead->vendedor_id);
+        $this->assertSame('Instagram', $lead->canal_mkt);
+        $this->assertSame('WhatsApp', $lead->canal_contato);
+        $this->assertSame("Anotado no sistema\nPrimeiro contato", $lead->observacoes);
+        $this->assertSame(1, Vendedor::query()->count());
+
+        $history = LeadHistory::query()->sole();
+        $this->assertNull($history->user_id);
+        $this->assertContains([
+            'field' => 'Origem da alteração',
+            'old' => null,
+            'new' => LegacyLeadImportService::SHEET_REASON,
+        ], $history->changes);
+
+        // A second run with the same sheet changes nothing.
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+        $this->assertSame(1, LeadHistory::query()->count());
+    }
+
+    public function test_appointments_and_visits_already_on_that_day_are_left_alone(): void
+    {
+        $lead = Lead::query()->create([
+            'unidade_id' => $this->unit->id,
+            'responsavel' => 'Maria de Souza',
+            'telefone' => '11988887777',
+            'aluno' => 'Pedro de Souza',
+        ]);
+        $appointment = Agendamento::query()->create([
+            'unidade_id' => $this->unit->id,
+            'lead_id' => $lead->id,
+            'data' => '2024-01-05',
+            'horario' => '15:00:00',
+            'responsavel' => 'Maria de Souza',
+            'status' => 'Agendado',
+            'fonte' => 'Painel',
+        ]);
+        $this->sheetRows = [$this->row(['Data Visita' => ''])];
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $this->assertSame(1, Agendamento::query()->count());
+        $appointment->refresh();
+        $this->assertSame('15:00:00', $appointment->horario);
+        $this->assertSame('Painel', $appointment->fonte);
+        $this->assertSame('Agendado', $appointment->status);
+    }
+
+    public function test_dry_run_changes_nothing(): void
+    {
+        $this->sheetRows = [$this->row()];
+
+        $this->artisan('planilhas:importar-leads', ['--dry-run' => true])
+            ->expectsOutputToContain('Simulação')
+            ->assertSuccessful();
+
+        $this->assertDatabaseCount('leads', 0);
+        $this->assertDatabaseCount('vendedores', 0);
+        $this->assertNull($this->unit->refresh()->planilha_importada_em);
+    }
+
+    public function test_uploaded_excel_files_are_downloaded_instead_of_exported(): void
+    {
+        $this->mimeType = GoogleDriveClient::XLSX;
+        $this->sheetRows = [$this->row()];
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $this->assertDatabaseCount('leads', 1);
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'alt=media'));
+    }
+
+    public function test_a_sheet_not_shared_with_the_service_account_fails_without_stopping_other_units(): void
+    {
+        $this->driveStatus = 404;
+
+        $this->artisan('planilhas:importar-leads')
+            ->expectsOutputToContain(self::SERVICE_ACCOUNT)
+            ->assertFailed();
+
+        $this->assertDatabaseCount('leads', 0);
+    }
+
+    public function test_missing_credentials_stop_the_command(): void
+    {
+        config(['services.google_sheets.credentials' => storage_path('nao-existe.json')]);
+
+        $this->artisan('planilhas:importar-leads')
+            ->expectsOutputToContain('GOOGLE_SHEETS_CREDENTIALS')
+            ->assertFailed();
+    }
+
+    public function test_the_import_is_scheduled_on_weekdays_at_nine(): void
+    {
+        $event = collect(app(Schedule::class)->events())
+            ->first(fn ($event): bool => str_contains((string) $event->command, 'planilhas:importar-leads'));
+
+        $this->assertNotNull($event);
+        $this->assertSame('0 9 * * 1-5', $event->expression);
+        $this->assertSame('America/Sao_Paulo', $event->timezone);
+    }
+
+    public function test_master_saves_the_sheet_link_and_tests_it(): void
+    {
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $other = Unidade::query()->create(['nome' => 'Norte']);
+        $this->sheetRows = [$this->row()];
+
+        $this->actingAs($master)
+            ->put(route('admin.units.update', $other), [
+                'nome' => 'Norte',
+                'planilha_google' => 'https://docs.google.com/spreadsheets/d/'.self::FILE_ID.'/edit#gid=0',
+            ])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(self::FILE_ID, $other->refresh()->planilha_google_id);
+
+        $this->actingAs($master)
+            ->put(route('admin.units.update', $other), ['nome' => 'Norte', 'planilha_google' => 'qualquer coisa'])
+            ->assertSessionHasErrors('planilha_google');
+
+        $this->actingAs($master)
+            ->post(route('admin.units.planilha-test', $other))
+            ->assertSessionHas('success', fn (string $message): bool => str_contains($message, '1 lead(s) seriam criadas'));
+        $this->assertDatabaseCount('leads', 0);
+
+        $this->actingAs($master)
+            ->get(route('admin.units.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('googleServiceAccount', self::SERVICE_ACCOUNT)
+                ->where('units.1.planilha_url', 'https://docs.google.com/spreadsheets/d/'.self::FILE_ID));
+
+        $this->actingAs($master)
+            ->put(route('admin.units.update', $other), ['nome' => 'Norte', 'planilha_google' => ''])
+            ->assertSessionHasNoErrors();
+        $this->assertNull($other->refresh()->planilha_google_id);
+    }
+
+    public function test_rows_without_phone_or_email_are_skipped_so_daily_runs_do_not_duplicate(): void
+    {
+        $this->sheetRows = [
+            $this->row(['Celular 1 Responsável (Mãe)' => '', 'Nome do Aluno' => 'Sem Contato']),
+            $this->row(),
+        ];
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $this->assertSame(['Pedro de Souza'], Lead::query()->pluck('aluno')->all());
+        $report = Storage::disk('local')->get(Storage::disk('local')->files('importacoes-planilhas')[0]);
+        $this->assertStringContainsString('Linha 2: sem telefone e sem e-mail', (string) $report);
+    }
+
+    public function test_grade_variants_written_by_schools_are_matched(): void
+    {
+        $sixth = Serie::query()->create(['nome' => '6 ano']);
+        $fourth = Serie::query()->create(['nome' => '4 ano']);
+        $fifth = Serie::query()->create(['nome' => '5 ano']);
+        $firstHigh = Serie::query()->create(['nome' => '1 Série']);
+        $thirdHigh = Serie::query()->create(['nome' => '3 Série']);
+        $expected = [
+            '6 ºano' => $sixth->id,
+            '4º' => $fourth->id,
+            '5° A' => $fifth->id,
+            '1º EM' => $firstHigh->id,
+            '3°EM' => $thirdHigh->id,
+            '3 anos' => null,
+            'Pré' => null,
+        ];
+
+        foreach (array_keys($expected) as $index => $grade) {
+            $this->sheetRows[] = $this->row([
+                'Turma' => $grade,
+                'Nome do Aluno' => "Aluno {$index}",
+                'Celular 1 Responsável (Mãe)' => '1198888'.str_pad((string) $index, 4, '0', STR_PAD_LEFT),
+            ]);
+        }
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        foreach (array_values($expected) as $index => $serieId) {
+            $this->assertSame($serieId, Lead::query()->where('aluno', "Aluno {$index}")->value('serie_id'));
+        }
+    }
+
+    public function test_file_ids_are_read_from_links_or_bare_ids(): void
+    {
+        $this->assertSame(self::FILE_ID, GoogleDriveClient::fileIdFrom('https://docs.google.com/spreadsheets/d/'.self::FILE_ID.'/edit?usp=sharing'));
+        $this->assertSame(self::FILE_ID, GoogleDriveClient::fileIdFrom('https://drive.google.com/open?id='.self::FILE_ID));
+        $this->assertSame(self::FILE_ID, GoogleDriveClient::fileIdFrom(self::FILE_ID));
+        $this->assertNull(GoogleDriveClient::fileIdFrom('planilha do centro'));
+    }
+
+    private function writeCredentials(): void
+    {
+        // On Windows (XAMPP) OpenSSL only generates keys with an explicit config file.
+        $options = ['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA];
+        foreach ([getenv('OPENSSL_CONF'), dirname(PHP_BINARY).'/extras/ssl/openssl.cnf'] as $config) {
+            if (is_string($config) && is_file($config)) {
+                $options['config'] = $config;
+                break;
+            }
+        }
+
+        $key = openssl_pkey_new($options);
+        $this->assertNotFalse($key);
+        openssl_pkey_export($key, $privateKey, null, $options);
+
+        $path = tempnam(sys_get_temp_dir(), 'google-sa-');
+        $this->assertNotFalse($path);
+        $this->credentialsPath = $path;
+        file_put_contents($path, (string) json_encode([
+            'type' => 'service_account',
+            'client_email' => self::SERVICE_ACCOUNT,
+            'private_key' => $privateKey,
+            'token_uri' => 'https://oauth2.googleapis.com/token',
+        ]));
+        config(['services.google_sheets.credentials' => $path]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function row(array $overrides = []): array
+    {
+        return array_replace(array_fill_keys(self::HEADERS, ''), [
+            'STATUS' => 'Atendendo',
+            'Data' => '2024-01-02',
+            'Atendente' => 'Regina',
+            'Canal MKT' => 'Google',
+            'Canal Contato' => 'WhatsApp',
+            'Nome Responsável' => 'Maria de Souza',
+            'Celular 1 Responsável (Mãe)' => '11988887777',
+            'Nome do Aluno' => 'Pedro de Souza',
+            'Data Agendamento' => '2024-01-05',
+            'Data Visita' => '2024-01-05',
+            'Comentário' => 'Primeiro contato',
+        ], $overrides);
+    }
+
+    private function workbookContents(): string
+    {
+        $spreadsheet = new Spreadsheet;
+        // Exports may open on another tab: the data sheet is the second one.
+        $spreadsheet->getActiveSheet()->setTitle('Resumo')->setCellValue('A1', 'Painel');
+        $sheet = $spreadsheet->createSheet()->setTitle('Leads');
+
+        foreach (self::HEADERS as $index => $header) {
+            $sheet->setCellValue([$index + 1, 1], $header);
+        }
+
+        foreach ($this->sheetRows as $rowIndex => $row) {
+            foreach (self::HEADERS as $columnIndex => $header) {
+                $sheet->setCellValue([$columnIndex + 1, $rowIndex + 2], $row[$header] ?? '');
+            }
+        }
+
+        $spreadsheet->setActiveSheetIndex(0);
+        $path = (string) tempnam(sys_get_temp_dir(), 'sheet-');
+
+        try {
+            (new Xlsx($spreadsheet))->save($path);
+
+            return (string) file_get_contents($path);
+        } finally {
+            @unlink($path);
+            $spreadsheet->disconnectWorksheets();
+        }
+    }
+}

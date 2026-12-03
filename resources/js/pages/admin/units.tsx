@@ -14,21 +14,33 @@ type Unit = {
     sellflux_projeto: string | null;
     sellflux_atualizado_em: string | null;
     atendentes_pendentes: number;
+    planilha_url: string | null;
+    planilha_importada_em: string | null;
 };
-type Props = { units: Unit[] };
+type Props = {
+    units: Unit[];
+    googleServiceAccount: string | null;
+    googleImportEnabled: boolean;
+};
 
 const emptyForm = {
     nome: '',
     sellflux_token: '',
     remover_sellflux_token: false,
+    planilha_google: '',
 };
 
-export default function Units({ units }: Props) {
+export default function Units({
+    units,
+    googleServiceAccount,
+    googleImportEnabled,
+}: Props) {
     const { auth } = usePage<{ auth: Auth }>().props;
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Unit | null>(null);
     const [showToken, setShowToken] = useState(false);
     const [testingId, setTestingId] = useState<number | null>(null);
+    const [testingSheetId, setTestingSheetId] = useState<number | null>(null);
     const [archiving, setArchiving] = useState<Unit | null>(null);
     const form = useForm(emptyForm);
     const pending = units.reduce(
@@ -46,7 +58,11 @@ export default function Units({ units }: Props) {
 
     function openEdit(unit: Unit) {
         setEditing(unit);
-        form.setData({ ...emptyForm, nome: unit.nome });
+        form.setData({
+            ...emptyForm,
+            nome: unit.nome,
+            planilha_google: unit.planilha_url ?? '',
+        });
         form.clearErrors();
         setShowToken(false);
         setModalOpen(true);
@@ -81,6 +97,18 @@ export default function Units({ units }: Props) {
         );
     }
 
+    function testSheet(unit: Unit) {
+        router.post(
+            `/admin/units/${unit.id}/planilha-test`,
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setTestingSheetId(unit.id),
+                onFinish: () => setTestingSheetId(null),
+            },
+        );
+    }
+
     function toggleActive() {
         if (!archiving) {
             return;
@@ -105,7 +133,8 @@ export default function Units({ units }: Props) {
                 <div>
                     <h1>Unidades</h1>
                     <div className="es-sub">
-                        Escolas da rede e a conexão de cada uma com a SellFlux
+                        Escolas da rede, a conexão com a SellFlux e a planilha
+                        importada todo dia útil às 09:00
                     </div>
                 </div>
                 <div className="es-header-actions">
@@ -154,6 +183,7 @@ export default function Units({ units }: Props) {
                                 <th>Unidade</th>
                                 <th>Situação</th>
                                 <th>SellFlux</th>
+                                <th>Planilha</th>
                                 <th aria-label="Ações" />
                             </tr>
                         </thead>
@@ -208,6 +238,33 @@ export default function Units({ units }: Props) {
                                             </span>
                                         )}
                                     </td>
+                                    <td data-label="Planilha">
+                                        {unit.planilha_url ? (
+                                            <>
+                                                <a
+                                                    className="es-pill green"
+                                                    href={unit.planilha_url}
+                                                    rel="noreferrer"
+                                                    target="_blank"
+                                                >
+                                                    <i
+                                                        className="fas fa-table"
+                                                        aria-hidden="true"
+                                                    />{' '}
+                                                    Planilha Google
+                                                </a>
+                                                <div className="es-sub">
+                                                    {unit.planilha_importada_em
+                                                        ? `Importada em ${unit.planilha_importada_em}`
+                                                        : 'Ainda não importada'}
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <span className="es-sub">
+                                                Não configurada
+                                            </span>
+                                        )}
+                                    </td>
                                     <td>
                                         <div className="adm-row-actions">
                                             <button
@@ -239,6 +296,26 @@ export default function Units({ units }: Props) {
                                                     {testingId === unit.id
                                                         ? 'Testando...'
                                                         : 'Testar conexão'}
+                                                </button>
+                                            )}
+                                            {unit.planilha_url && (
+                                                <button
+                                                    className="adm-action"
+                                                    disabled={
+                                                        testingSheetId !== null
+                                                    }
+                                                    onClick={() =>
+                                                        testSheet(unit)
+                                                    }
+                                                    type="button"
+                                                >
+                                                    <i
+                                                        className={`fas ${testingSheetId === unit.id ? 'fa-spinner fa-spin' : 'fa-file-circle-check'}`}
+                                                        aria-hidden="true"
+                                                    />
+                                                    {testingSheetId === unit.id
+                                                        ? 'Lendo planilha...'
+                                                        : 'Testar planilha'}
                                                 </button>
                                             )}
                                             {unit.sellflux_configurado && (
@@ -282,7 +359,7 @@ export default function Units({ units }: Props) {
                             ))}
                             {units.length === 0 && (
                                 <tr>
-                                    <td className="es-empty" colSpan={4}>
+                                    <td className="es-empty" colSpan={5}>
                                         Nenhuma unidade cadastrada.
                                     </td>
                                 </tr>
@@ -318,6 +395,35 @@ export default function Units({ units }: Props) {
                         {form.errors.nome && (
                             <span className="field-error">
                                 {form.errors.nome}
+                            </span>
+                        )}
+                    </label>
+
+                    <p className="adm-section-title">Planilha do colégio</p>
+                    <label className="adm-span">
+                        Link da planilha Google
+                        <input
+                            onChange={(event) =>
+                                form.setData(
+                                    'planilha_google',
+                                    event.target.value,
+                                )
+                            }
+                            placeholder="https://docs.google.com/spreadsheets/d/..."
+                            value={form.data.planilha_google}
+                        />
+                        <small className="adm-hint">
+                            {googleServiceAccount
+                                ? `Compartilhe a planilha como Leitor com ${googleServiceAccount}. `
+                                : 'A conta de serviço do Google ainda não está configurada no servidor. '}
+                            {googleImportEnabled
+                                ? 'Ela é importada todo dia útil às 09:00: cria leads novas e só completa campos vazios das existentes.'
+                                : 'A importação diária ainda está desligada; use "Testar planilha" para simular.'}{' '}
+                            Deixe em branco para não importar.
+                        </small>
+                        {form.errors.planilha_google && (
+                            <span className="field-error">
+                                {form.errors.planilha_google}
                             </span>
                         )}
                     </label>

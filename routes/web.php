@@ -86,6 +86,9 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/units/{unidade}/sellflux-test', [UnidadeController::class, 'testSellflux'])
             ->middleware('throttle:10,1')
             ->name('units.sellflux-test');
+        Route::post('/units/{unidade}/planilha-test', [UnidadeController::class, 'testSheet'])
+            ->middleware('throttle:10,1')
+            ->name('units.planilha-test');
         Route::get('/units/{unidade}/atendentes', [SellfluxAtendenteController::class, 'index'])->name('units.atendentes.index');
         Route::post('/units/{unidade}/atendentes/sync', [SellfluxAtendenteController::class, 'sync'])
             ->middleware('throttle:6,1')

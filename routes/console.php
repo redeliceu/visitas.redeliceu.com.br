@@ -13,3 +13,12 @@ Schedule::command('sellflux:sync-sellers')
     ->everyTenMinutes()
     ->withoutOverlapping(30)
     ->when(fn (): bool => (bool) config('services.sellflux.sync_enabled'));
+
+// D-042: weekdays at 09:00 (Brasília). Off until GOOGLE_SHEETS_IMPORT_ENABLED
+// is set, after a --dry-run check.
+Schedule::command('planilhas:importar-leads')
+    ->weekdays()
+    ->at('09:00')
+    ->timezone('America/Sao_Paulo')
+    ->withoutOverlapping(120)
+    ->when(fn (): bool => (bool) config('services.google_sheets.import_enabled'));

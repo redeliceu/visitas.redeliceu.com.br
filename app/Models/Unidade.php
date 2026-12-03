@@ -12,6 +12,8 @@ use Illuminate\Support\Carbon;
  * @property ?string $sellflux_token
  * @property ?string $sellflux_project_id
  * @property ?Carbon $sellflux_token_updated_at
+ * @property ?string $planilha_google_id
+ * @property ?Carbon $planilha_importada_em
  */
 class Unidade extends Model
 {
@@ -34,6 +36,7 @@ class Unidade extends Model
             'ativo' => 'boolean',
             'sellflux_token' => 'encrypted',
             'sellflux_token_updated_at' => 'datetime',
+            'planilha_importada_em' => 'datetime',
         ];
     }
 
@@ -65,7 +68,6 @@ class Unidade extends Model
         return $this->hasMany(Vendedor::class);
     }
 
-    /** @return BelongsToMany<User, $this> */
     /** @return BelongsToMany<User, $this> */
     public function users(): BelongsToMany
     {

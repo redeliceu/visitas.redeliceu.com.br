@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Unidade;
 use App\Models\User;
+use App\Support\LegacyImportReport;
 use App\Support\LegacyLeadImportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -44,7 +45,7 @@ class LegacyLeadImportController extends Controller
         $unit = Unidade::query()->findOrFail((int) $data['unidade_id']);
         $report = [
             'filename' => 'relatorio-importacao-historica-'.now()->format('Ymd-His').'.md',
-            'markdown' => $this->buildReport($result, $unit->nome),
+            'markdown' => LegacyImportReport::markdown($result, $unit->nome),
         ];
 
         $message = sprintf(
@@ -91,82 +92,5 @@ class LegacyLeadImportController extends Controller
             'import_report' => $report,
             'success' => $message,
         ]);
-    }
-
-    /**
-     * @param  array{
-     *     created: int,
-     *     updated: int,
-     *     sellers_created: int,
-     *     appointments_created: int,
-     *     appointments_updated: int,
-     *     visits_created: int,
-     *     visits_updated: int,
-     *     imported_without_date: int,
-     *     imported_without_contact: int,
-     *     failed_rows: list<string>,
-     *     raw_value_warnings: list<string>,
-     *     unmatched_series: array<string, int>
-     * }  $result
-     */
-    private function buildReport(array $result, string $unitName): string
-    {
-        $lines = [
-            '# Relatório de importação histórica',
-            '',
-            '- Data: '.now()->format('d/m/Y H:i:s'),
-            '- Unidade: '.$unitName,
-            '',
-            '## Resultado',
-            '',
-            '- Leads criadas: '.$result['created'],
-            '- Leads atualizadas: '.$result['updated'],
-            '- Vendedores criados: '.$result['sellers_created'],
-            '- Agendamentos criados: '.$result['appointments_created'],
-            '- Agendamentos atualizados: '.$result['appointments_updated'],
-            '- Visitas criadas: '.$result['visits_created'],
-            '- Visitas atualizadas: '.$result['visits_updated'],
-            '- Leads importadas sem Data: '.$result['imported_without_date'],
-            '- Leads importadas sem telefone/e-mail: '.$result['imported_without_contact'],
-            '',
-            '## Linhas que precisam de revisão',
-            '',
-        ];
-
-        if ($result['failed_rows'] === []) {
-            $lines[] = 'Nenhuma linha com falha.';
-        } else {
-            foreach ($result['failed_rows'] as $failedRow) {
-                $lines[] = '- '.str_replace(["\r", "\n"], ' ', $failedRow);
-            }
-        }
-
-        if ($result['raw_value_warnings'] !== []) {
-            $lines = [
-                ...$lines,
-                '',
-                '## Valores inválidos ou sem correspondência preservados nas observações',
-                '',
-            ];
-
-            foreach ($result['raw_value_warnings'] as $warning) {
-                $lines[] = '- '.str_replace(["\r", "\n"], ' ', $warning);
-            }
-        }
-
-        if ($result['unmatched_series'] !== []) {
-            $lines = [
-                ...$lines,
-                '',
-                '## Valores da coluna Turma sem correspondência',
-                '',
-            ];
-
-            foreach ($result['unmatched_series'] as $seriesName => $count) {
-                $lines[] = '- '.$seriesName.': '.$count.' linha(s)';
-            }
-        }
-
-        return implode("\n", $lines)."\n";
     }
 }

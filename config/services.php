@@ -48,4 +48,13 @@ return [
         'sync_limit' => (int) env('SELLFLUX_SYNC_LIMIT', 50),
     ],
 
+    // Daily import of each school's Google spreadsheet (D-042). The service
+    // account JSON stays on the server, outside version control.
+    'google_sheets' => [
+        'credentials' => env('GOOGLE_SHEETS_CREDENTIALS', storage_path('app/private/google-service-account.json')),
+        'timeout' => (int) env('GOOGLE_SHEETS_TIMEOUT', 60),
+        // The scheduler only runs planilhas:importar-leads when this is on.
+        'import_enabled' => (bool) env('GOOGLE_SHEETS_IMPORT_ENABLED', false),
+    ],
+
 ];
