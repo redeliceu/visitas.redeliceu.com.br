@@ -19,6 +19,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class UnidadeController extends Controller
 {
@@ -154,6 +155,10 @@ class UnidadeController extends Controller
         $path = tempnam(sys_get_temp_dir(), 'planilha-');
         abort_if($path === false, 500);
 
+        // Large spreadsheets take longer than a normal page request allows.
+        @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
+
         try {
             $name = GoogleDriveClient::fromConfig()->downloadSpreadsheet($unidade->planilha_google_id, $path);
             $result = $importer->importFile($path, $unidade->id, null, fillOnly: true, dryRun: true);
@@ -163,6 +168,11 @@ class UnidadeController extends Controller
             return back()->with('warning', $exception->describe(GoogleDriveClient::serviceAccountEmail()));
         } catch (ValidationException $exception) {
             return back()->with('warning', 'A planilha foi baixada, mas não pôde ser lida: '.collect($exception->errors())->flatten()->first());
+        } catch (Throwable $exception) {
+            // Details go to the log; the page only gets the error type.
+            report($exception);
+
+            return back()->with('warning', 'A planilha foi baixada, mas a simulação falhou ('.class_basename($exception).'). Rode "php artisan planilhas:importar-leads --unidade='.$unidade->id.' --dry-run" no servidor para ver o detalhe no log.');
         } finally {
             @unlink($path);
         }

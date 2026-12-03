@@ -15,6 +15,7 @@ use App\Models\Visita;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -266,214 +267,235 @@ class LegacyLeadImportService
                     continue;
                 }
 
-                $isNew = $lead === null;
-                $historicalDate = $row['data']?->format('Y-m-d H:i:s');
-                $original = [];
+                // Each row is written in its own savepoint: a value the database
+                // refuses (e.g. text longer than a column) only skips that row.
+                $snapshot = [$result, $sellers, $phoneIndex, $emailIndex, $phoneContactIndex, $emailContactIndex];
+                $leadsSnapshot = $leadsById->all();
+                $isNew = true;
+                DB::beginTransaction();
 
-                if ($lead === null) {
-                    $lead = new Lead;
-                    $lead->unidade()->associate($unit);
-                    $lead->origem = $source;
-                    $lead->data = $historicalDate;
-                    if ($historicalDate !== null) {
-                        $lead->setCreatedAt($historicalDate);
+                try {
+
+                    $isNew = $lead === null;
+                    $historicalDate = $row['data']?->format('Y-m-d H:i:s');
+                    $original = [];
+
+                    if ($lead === null) {
+                        $lead = new Lead;
+                        $lead->unidade()->associate($unit);
+                        $lead->origem = $source;
+                        $lead->data = $historicalDate;
+                        if ($historicalDate !== null) {
+                            $lead->setCreatedAt($historicalDate);
+                        }
+
+                        $defaults = array_fill_keys([
+                            'vendedor_id',
+                            'responsavel',
+                            'telefone',
+                            'telefone_secundario',
+                            'email',
+                            'aluno',
+                            'idade',
+                            'nascimento',
+                            'serie_id',
+                            'ciclo_id',
+                            'turno_id',
+                            'canal_contato',
+                            'canal_mkt',
+                            'status_id',
+                            'retorno_data',
+                            'observacoes',
+                            'data_matricula',
+                            'desconto',
+                        ], null);
+                        $lead->fill(array_replace($defaults, $row['fields']));
+                    } else {
+                        $original = $lead->getRawOriginal();
+                        $this->removeLeadFromIndexes(
+                            $lead,
+                            $phoneIndex,
+                            $emailIndex,
+                            $phoneContactIndex,
+                            $emailContactIndex,
+                        );
+                        if ($historicalDate !== null && (! $fillOnly || $lead->data === null)) {
+                            $lead->data = $historicalDate;
+                        }
+                        $fields = $fillOnly
+                            ? $this->onlyEmptyFields($lead, $row['fields'])
+                            : $row['fields'];
+                        if (isset($fields['observacoes']) && $lead->observacoes !== null) {
+                            $fields['observacoes'] = implode("\n", array_values(array_unique(array_filter([
+                                ...explode("\n", $lead->observacoes),
+                                ...explode("\n", $fields['observacoes']),
+                            ]))));
+                        }
+                        $lead->fill($fields);
                     }
 
-                    $defaults = array_fill_keys([
-                        'vendedor_id',
-                        'responsavel',
-                        'telefone',
-                        'telefone_secundario',
-                        'email',
-                        'aluno',
-                        'idade',
-                        'nascimento',
-                        'serie_id',
-                        'ciclo_id',
-                        'turno_id',
-                        'canal_contato',
-                        'canal_mkt',
-                        'status_id',
-                        'retorno_data',
-                        'observacoes',
-                        'data_matricula',
-                        'desconto',
-                    ], null);
-                    $lead->fill(array_replace($defaults, $row['fields']));
-                } else {
-                    $original = $lead->getRawOriginal();
-                    $this->removeLeadFromIndexes(
+                    if ($row['seller_name'] !== '' && (! $fillOnly || $lead->vendedor_id === null)) {
+                        $seller = $this->resolveSeller(
+                            $row['seller_name'],
+                            $unitId,
+                            $sellers,
+                            $result['sellers_created'],
+                        );
+                        $lead->vendedor_id = $seller->id;
+                    }
+
+                    $lead->save();
+
+                    if ($isNew) {
+                        $result['created']++;
+                    } elseif (! $fillOnly || $lead->wasChanged()) {
+                        $result['updated']++;
+                    }
+
+                    $leadsById->put($lead->id, $lead);
+                    $this->addLeadToIndexes(
                         $lead,
                         $phoneIndex,
                         $emailIndex,
                         $phoneContactIndex,
                         $emailContactIndex,
                     );
-                    if ($historicalDate !== null && (! $fillOnly || $lead->data === null)) {
-                        $lead->data = $historicalDate;
+
+                    if (! $isNew && $lead->wasChanged()) {
+                        $this->recordImportedLeadChanges(
+                            $lead,
+                            $original,
+                            $userId,
+                            $fillOnly ? self::SHEET_REASON : null,
+                        );
                     }
-                    $fields = $fillOnly
-                        ? $this->onlyEmptyFields($lead, $row['fields'])
-                        : $row['fields'];
-                    if (isset($fields['observacoes']) && $lead->observacoes !== null) {
-                        $fields['observacoes'] = implode("\n", array_values(array_unique(array_filter([
-                            ...explode("\n", $lead->observacoes),
-                            ...explode("\n", $fields['observacoes']),
-                        ]))));
-                    }
-                    $lead->fill($fields);
-                }
 
-                if ($row['seller_name'] !== '' && (! $fillOnly || $lead->vendedor_id === null)) {
-                    $seller = $this->resolveSeller(
-                        $row['seller_name'],
-                        $unitId,
-                        $sellers,
-                        $result['sellers_created'],
-                    );
-                    $lead->vendedor_id = $seller->id;
-                }
+                    $result['imported_without_date'] += $row['data'] === null ? 1 : 0;
+                    $result['imported_without_contact'] += $row['phones'] === [] && $row['email_key'] === '' ? 1 : 0;
 
-                $lead->save();
+                    $appointment = null;
 
-                if ($isNew) {
-                    $result['created']++;
-                } elseif (! $fillOnly || $lead->wasChanged()) {
-                    $result['updated']++;
-                }
+                    // In fill-only mode an appointment or visit already on that day,
+                    // from any source, is left as it is.
+                    $existingAppointment = $fillOnly && $row['appointment_date'] instanceof CarbonImmutable
+                        ? $lead->agendamentos()
+                            ->whereDate('data', $row['appointment_date']->toDateString())
+                            ->first()
+                        : null;
 
-                $leadsById->put($lead->id, $lead);
-                $this->addLeadToIndexes(
-                    $lead,
-                    $phoneIndex,
-                    $emailIndex,
-                    $phoneContactIndex,
-                    $emailContactIndex,
-                );
+                    if ($existingAppointment !== null) {
+                        $appointment = $existingAppointment;
+                    } elseif ($row['appointment_date'] instanceof CarbonImmutable) {
+                        $appointment = $fillOnly ? null : $lead->agendamentos()
+                            ->where('fonte', self::SOURCE_MANUAL)
+                            ->whereDate('data', $row['appointment_date']->toDateString())
+                            ->first();
+                        $appointmentWasNew = $appointment === null;
+                        $appointment ??= new Agendamento;
+                        $appointment->fill([
+                            'unidade_id' => $unitId,
+                            'lead_id' => $lead->id,
+                            'vendedor_id' => $lead->vendedor_id,
+                            'data' => $row['appointment_date'],
+                            'horario' => $row['appointment_time'] ?? '12:00:00',
+                            'responsavel' => $lead->responsavel ?: 'Responsável não informado',
+                            'telefone' => $this->fitPhone($lead->telefone),
+                            'aluno' => $lead->aluno,
+                            'observacoes' => $row['observations'] ?? $appointment->observacoes,
+                            'status' => $row['visit_date'] instanceof CarbonImmutable
+                                ? 'Compareceu'
+                                : 'Agendado',
+                            'fonte' => $source,
+                        ]);
+                        $appointment->save();
 
-                if (! $isNew && $lead->wasChanged()) {
-                    $this->recordImportedLeadChanges(
-                        $lead,
-                        $original,
-                        $userId,
-                        $fillOnly ? self::SHEET_REASON : null,
-                    );
-                }
-
-                $result['imported_without_date'] += $row['data'] === null ? 1 : 0;
-                $result['imported_without_contact'] += $row['phones'] === [] && $row['email_key'] === '' ? 1 : 0;
-
-                $appointment = null;
-
-                // In fill-only mode an appointment or visit already on that day,
-                // from any source, is left as it is.
-                $existingAppointment = $fillOnly && $row['appointment_date'] instanceof CarbonImmutable
-                    ? $lead->agendamentos()
-                        ->whereDate('data', $row['appointment_date']->toDateString())
-                        ->first()
-                    : null;
-
-                if ($existingAppointment !== null) {
-                    $appointment = $existingAppointment;
-                } elseif ($row['appointment_date'] instanceof CarbonImmutable) {
-                    $appointment = $fillOnly ? null : $lead->agendamentos()
-                        ->where('fonte', self::SOURCE_MANUAL)
-                        ->whereDate('data', $row['appointment_date']->toDateString())
-                        ->first();
-                    $appointmentWasNew = $appointment === null;
-                    $appointment ??= new Agendamento;
-                    $appointment->fill([
-                        'unidade_id' => $unitId,
-                        'lead_id' => $lead->id,
-                        'vendedor_id' => $lead->vendedor_id,
-                        'data' => $row['appointment_date'],
-                        'horario' => $row['appointment_time'] ?? '12:00:00',
-                        'responsavel' => $lead->responsavel ?: 'Responsável não informado',
-                        'telefone' => $lead->telefone,
-                        'aluno' => $lead->aluno,
-                        'observacoes' => $row['observations'] ?? $appointment->observacoes,
-                        'status' => $row['visit_date'] instanceof CarbonImmutable
-                            ? 'Compareceu'
-                            : 'Agendado',
-                        'fonte' => $source,
-                    ]);
-                    $appointment->save();
-
-                    if ($appointmentWasNew) {
-                        $result['appointments_created']++;
-                    } else {
-                        $result['appointments_updated']++;
-                    }
-                }
-
-                $visitExists = $fillOnly
-                    && $row['visit_date'] instanceof CarbonImmutable
-                    && Visita::query()
-                        ->where('lead_id', $lead->id)
-                        ->whereDate('data', $row['visit_date']->toDateString())
-                        ->exists();
-
-                if (! $visitExists && $row['visit_date'] instanceof CarbonImmutable) {
-                    $visit = $fillOnly ? null : Visita::query()
-                        ->where('lead_id', $lead->id)
-                        ->whereDate('data', $row['visit_date']->toDateString())
-                        ->where('fonte', self::SOURCE_MANUAL)
-                        ->first();
-                    $visitWasNew = $visit === null;
-                    $visit ??= new Visita;
-                    $visitStatus = $this->visitStatus($row['status_name']);
-                    $linkAppointment = $appointment !== null
-                        && (! $fillOnly || $appointment->visita_id === null);
-
-                    if (
-                        $appointment?->visita_id !== null
-                        && $appointment->visita_id !== $visit->id
-                    ) {
-                        $previousVisit = Visita::query()->find($appointment->visita_id);
-
-                        if ($previousVisit?->fonte === self::SOURCE_MANUAL) {
-                            $previousVisit->agendamento_id = null;
-                            $previousVisit->save();
+                        if ($appointmentWasNew) {
+                            $result['appointments_created']++;
                         } else {
-                            $linkAppointment = false;
+                            $result['appointments_updated']++;
                         }
                     }
 
-                    $visit->fill([
-                        'unidade_id' => $unitId,
-                        'lead_id' => $lead->id,
-                        'vendedor_id' => $lead->vendedor_id,
-                        'data' => $row['visit_date'],
-                        'horario' => $row['visit_time'] ?? $visit->horario,
-                        'responsavel' => $lead->responsavel ?: 'Responsável não informado',
-                        'telefone' => $lead->telefone,
-                        'telefone2' => $lead->telefone_secundario,
-                        'aluno' => $lead->aluno,
-                        'idade' => $lead->idade,
-                        'serie' => $row['serie_name'] ?? $visit->serie,
-                        'situacao' => $visitStatus,
-                        'fonte' => $source,
-                        'status' => $visitStatus,
-                        'observacoes' => $row['observations'] ?? $visit->observacoes,
-                        'retorno_data' => $row['return_date'] ?? $visit->retorno_data,
-                    ]);
+                    $visitExists = $fillOnly
+                        && $row['visit_date'] instanceof CarbonImmutable
+                        && Visita::query()
+                            ->where('lead_id', $lead->id)
+                            ->whereDate('data', $row['visit_date']->toDateString())
+                            ->exists();
 
-                    if ($linkAppointment) {
-                        $visit->agendamento_id = $appointment->id;
+                    if (! $visitExists && $row['visit_date'] instanceof CarbonImmutable) {
+                        $visit = $fillOnly ? null : Visita::query()
+                            ->where('lead_id', $lead->id)
+                            ->whereDate('data', $row['visit_date']->toDateString())
+                            ->where('fonte', self::SOURCE_MANUAL)
+                            ->first();
+                        $visitWasNew = $visit === null;
+                        $visit ??= new Visita;
+                        $visitStatus = $this->visitStatus($row['status_name']);
+                        $linkAppointment = $appointment !== null
+                            && (! $fillOnly || $appointment->visita_id === null);
+
+                        if (
+                            $appointment?->visita_id !== null
+                            && $appointment->visita_id !== $visit->id
+                        ) {
+                            $previousVisit = Visita::query()->find($appointment->visita_id);
+
+                            if ($previousVisit?->fonte === self::SOURCE_MANUAL) {
+                                $previousVisit->agendamento_id = null;
+                                $previousVisit->save();
+                            } else {
+                                $linkAppointment = false;
+                            }
+                        }
+
+                        $visit->fill([
+                            'unidade_id' => $unitId,
+                            'lead_id' => $lead->id,
+                            'vendedor_id' => $lead->vendedor_id,
+                            'data' => $row['visit_date'],
+                            'horario' => $row['visit_time'] ?? $visit->horario,
+                            'responsavel' => $lead->responsavel ?: 'Responsável não informado',
+                            'telefone' => $this->fitPhone($lead->telefone),
+                            'telefone2' => $this->fitPhone($lead->telefone_secundario),
+                            'aluno' => $lead->aluno,
+                            'idade' => $lead->idade,
+                            'serie' => $row['serie_name'] ?? $visit->serie,
+                            'situacao' => $visitStatus,
+                            'fonte' => $source,
+                            'status' => $visitStatus,
+                            'observacoes' => $row['observations'] ?? $visit->observacoes,
+                            'retorno_data' => $row['return_date'] ?? $visit->retorno_data,
+                        ]);
+
+                        if ($linkAppointment) {
+                            $visit->agendamento_id = $appointment->id;
+                        }
+
+                        $visit->save();
+
+                        if ($linkAppointment) {
+                            $appointment->visita_id = $visit->id;
+                            $appointment->save();
+                        }
+
+                        if ($visitWasNew) {
+                            $result['visits_created']++;
+                        } else {
+                            $result['visits_updated']++;
+                        }
+                    }
+                    DB::commit();
+                } catch (QueryException $exception) {
+                    DB::rollBack();
+                    [$result, $sellers, $phoneIndex, $emailIndex, $phoneContactIndex, $emailContactIndex] = $snapshot;
+                    $leadsById = new Collection($leadsSnapshot);
+
+                    if (! $isNew && $lead->exists) {
+                        $lead->refresh();
                     }
 
-                    $visit->save();
-
-                    if ($linkAppointment) {
-                        $appointment->visita_id = $visit->id;
-                        $appointment->save();
-                    }
-
-                    if ($visitWasNew) {
-                        $result['visits_created']++;
-                    } else {
-                        $result['visits_updated']++;
-                    }
+                    $result['failed_rows'][] = "Linha {$row['row_number']}: ".$this->databaseFailure($exception);
                 }
             }
 
@@ -497,6 +519,30 @@ class LegacyLeadImportService
         }
 
         return $result;
+    }
+
+    /**
+     * Appointments and visits keep phones in 40-character columns; the lead
+     * keeps the full value.
+     */
+    private function fitPhone(?string $phone): ?string
+    {
+        return $phone === null ? null : mb_substr($phone, 0, 40);
+    }
+
+    /**
+     * Describes a refused row without the values, which may be personal data.
+     */
+    private function databaseFailure(QueryException $exception): string
+    {
+        report($exception);
+
+        return match ((string) $exception->getCode()) {
+            '22001' => 'um dos valores é maior do que o campo permite (ex.: texto ou telefone longo demais); a linha precisa de revisão.',
+            '22007', '22008' => 'uma data ou horário foi recusado pelo banco; a linha precisa de revisão.',
+            '22003' => 'um número está fora do intervalo aceito (ex.: idade ou desconto); a linha precisa de revisão.',
+            default => 'o banco recusou um dos valores (SQLSTATE '.$exception->getCode().'); a linha precisa de revisão.',
+        };
     }
 
     /**

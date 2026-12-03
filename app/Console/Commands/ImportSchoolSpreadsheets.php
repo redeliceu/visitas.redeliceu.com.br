@@ -34,6 +34,8 @@ class ImportSchoolSpreadsheets extends Command
     public function handle(LegacyLeadImportService $importer): int
     {
         $dryRun = (bool) $this->option('dry-run');
+        // Exported spreadsheets can be large for PhpSpreadsheet's default 128M.
+        @ini_set('memory_limit', '512M');
 
         $units = Unidade::query()
             ->where('ativo', true)

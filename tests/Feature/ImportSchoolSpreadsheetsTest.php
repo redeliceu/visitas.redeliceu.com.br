@@ -14,6 +14,7 @@ use App\Models\Visita;
 use App\Support\GoogleSheets\GoogleDriveClient;
 use App\Support\LegacyLeadImportService;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -325,6 +326,41 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         foreach (array_values($expected) as $index => $serieId) {
             $this->assertSame($serieId, Lead::query()->where('aluno', "Aluno {$index}")->value('serie_id'));
         }
+    }
+
+    public function test_a_row_the_database_refuses_is_skipped_without_stopping_the_import(): void
+    {
+        Visita::creating(function (Visita $visit): void {
+            if ($visit->aluno === 'Linha Quebrada') {
+                throw new QueryException('mysql', 'insert into visitas', [], new \PDOException('Data too long for column telefone'));
+            }
+        });
+        $this->sheetRows = [
+            $this->row(['Nome do Aluno' => 'Linha Quebrada', 'Atendente' => 'Nova Vendedora']),
+            $this->row(['Celular 1 Responsável (Mãe)' => '11977776666']),
+        ];
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $this->assertSame(['Pedro de Souza'], Lead::query()->pluck('aluno')->all());
+        $this->assertSame(['Regina'], Vendedor::query()->pluck('nome')->all());
+        $this->assertSame(1, Agendamento::query()->count());
+        $report = (string) Storage::disk('local')->get(Storage::disk('local')->files('importacoes-planilhas')[0]);
+        $this->assertStringContainsString('Linha 2: o banco recusou um dos valores', $report);
+        $this->assertStringNotContainsString('Linha Quebrada', $report);
+    }
+
+    public function test_an_unexpected_error_in_the_sheet_test_shows_a_message_instead_of_a_500(): void
+    {
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $this->mock(LegacyLeadImportService::class)
+            ->shouldReceive('importFile')
+            ->andThrow(new \RuntimeException('falha inesperada'));
+
+        $this->actingAs($master)
+            ->post(route('admin.units.planilha-test', $this->unit))
+            ->assertRedirect()
+            ->assertSessionHas('warning', fn (string $message): bool => str_contains($message, 'a simulação falhou (RuntimeException)'));
     }
 
     public function test_file_ids_are_read_from_links_or_bare_ids(): void
