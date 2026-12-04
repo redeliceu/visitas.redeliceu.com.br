@@ -192,19 +192,7 @@ export default function DesafioShow({
                             </div>
                         </section>
 
-                        <RaceTrack
-                            challenge={challenge}
-                            footer={
-                                <span className="mm-race-note">
-                                    Órbitas a cada 25% do caminho.{' '}
-                                    {challenge.modo === 'individual'
-                                        ? 'A Lua é a meta de cada escola.'
-                                        : challenge.tipo === 'corrida'
-                                          ? `A Lua é a meta de ${challenge.alvo} ${challenge.alvo === 1 ? 'matrícula' : 'matrículas'}.`
-                                          : `A Lua é o líder em ${challenge.unidade}.`}
-                                </span>
-                            }
-                        />
+                        <RaceTrack challenge={challenge} />
 
                         <div className="mm-cards">
                             <section

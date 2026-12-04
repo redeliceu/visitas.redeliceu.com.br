@@ -9,11 +9,13 @@ import {
     clockCaption,
     Emoji,
     clockTarget,
+    formatDate,
     formatDateTime,
     goalHits,
     laneColors,
     reactionStyles,
     singular,
+    StatusChip,
     useClock,
 } from './shared';
 
@@ -194,25 +196,6 @@ export function GoldBar({
     );
 }
 
-/* ---------- Lua ---------- */
-
-function Moon() {
-    const calm = useReducedMotion();
-
-    return (
-        <motion.span
-            aria-hidden="true"
-            className="mm-moon"
-            animate={calm ? undefined : { rotate: 360 }}
-            transition={{ duration: 60, repeat: Infinity, ease: 'linear' }}
-        >
-            <span style={{ width: 12, height: 12, left: 10, top: 12 }} />
-            <span style={{ width: 8, height: 8, left: 30, top: 30 }} />
-            <span style={{ width: 6, height: 6, left: 34, top: 10 }} />
-        </motion.span>
-    );
-}
-
 /* ---------- Foguete ---------- */
 
 function RocketSvg({
@@ -334,11 +317,14 @@ export function RaceTrack({
     crewCounts = {},
     footer,
     limit,
+    heading = false,
 }: {
     challenge: Challenge;
     crewCounts?: Record<string, number>;
     footer?: ReactNode;
     limit?: number;
+    /** Mostra título, formato, status e período da missão no topo da pista. */
+    heading?: boolean;
 }) {
     const calm = useReducedMotion();
     const rows = limit ? challenge.rows.slice(0, limit) : challenge.rows;
@@ -352,25 +338,74 @@ export function RaceTrack({
         return new Map(sorted.map((key, index) => [key, index]));
     }, [challenge.rows]);
 
+    const total = challenge.rows.reduce((sum, row) => sum + row.valor, 0);
+    const leader = challenge.rows[0];
+    const leaderName = leader?.rotulo.split(' · ')[0];
+    const metaTotal = challenge.rows.reduce(
+        (sum, row) => sum + (row.meta ?? 0),
+        0,
+    );
+    const hits = challenge.rows.filter((row) => row.chegou).length;
+    // Só o essencial: dois números e uma linha de contexto.
+    const stats: Array<{ label: string; value: string; gold?: boolean }> =
+        individual
+            ? [
+                  {
+                      label: 'metas batidas',
+                      value: `${hits}/${challenge.rows.length}`,
+                      gold: hits > 0,
+                  },
+                  {
+                      label: `${challenge.unidade} de ${metaTotal}`,
+                      value: String(total),
+                  },
+              ]
+            : [
+                  {
+                      label: 'na frente',
+                      value:
+                          leader && leader.valor > 0
+                              ? (leaderName ?? '—')
+                              : '—',
+                      gold: Boolean(leader && leader.valor > 0),
+                  },
+                  {
+                      label: `${challenge.unidade} somadas`,
+                      value: String(total),
+                  },
+              ];
+    const rule = individual
+        ? 'Cada escola contra a própria meta'
+        : isRace
+          ? `Primeira a chegar a ${challenge.alvo} ${challenge.alvo === 1 ? 'matrícula' : 'matrículas'}`
+          : `Vence quem tiver mais ${challenge.unidade}`;
+
     return (
         <section aria-label="Corrida espacial" className="mm-race">
             <Starfield />
-            <div className="mm-race-head">
-                <div className="mm-race-end">
-                    <span className="mm-earth" aria-hidden="true" />
-                    <span>Base Terra · 0 {challenge.unidade}</span>
+            <div className="mm-race-top">
+                <div className="mm-race-title">
+                    {heading && <h2>{challenge.titulo}</h2>}
+                    <p className="mm-race-sub">
+                        {heading && <StatusChip status={challenge.status} />}
+                        <span>
+                            {rule}
+                            {heading &&
+                                ` · ${formatDate(challenge.inicio)} a ${formatDate(challenge.fim)}`}
+                        </span>
+                    </p>
                 </div>
-                <div className="mm-race-end">
-                    <span>
-                        Lua ·{' '}
-                        {individual
-                            ? 'a meta de cada escola'
-                            : isRace
-                              ? `meta de ${challenge.alvo} ${challenge.alvo === 1 ? 'matrícula' : 'matrículas'}`
-                              : `quem tiver mais ${challenge.unidade}`}
-                    </span>
-                    <Moon />
-                </div>
+                <dl className="mm-race-stats">
+                    {stats.map((stat) => (
+                        <div
+                            className={stat.gold ? 'is-gold' : undefined}
+                            key={stat.label}
+                        >
+                            <dd>{stat.value}</dd>
+                            <dt>{stat.label}</dt>
+                        </div>
+                    ))}
+                </dl>
             </div>
 
             {rows.length === 0 ? (
@@ -426,19 +461,19 @@ export function RaceTrack({
                                     </span>
                                 </span>
                                 <span className="mm-rail">
-                                    <span
-                                        className="mm-orbit"
-                                        style={{ left: '25%' }}
-                                    />
-                                    <span
-                                        className="mm-orbit"
-                                        style={{ left: '50%' }}
-                                    />
-                                    <span
-                                        className="mm-orbit"
-                                        style={{ left: '75%' }}
-                                    />
                                     <span className="mm-rail-inner">
+                                        {[25, 50, 75].map((mark) => (
+                                            <span
+                                                aria-hidden="true"
+                                                className={`mm-orbit${pct >= mark ? ' is-passed' : ''}`}
+                                                key={mark}
+                                                style={{ left: `${mark}%` }}
+                                            />
+                                        ))}
+                                        <span
+                                            aria-hidden="true"
+                                            className="mm-finish"
+                                        />
                                         <motion.span
                                             aria-hidden="true"
                                             className="mm-trail"
