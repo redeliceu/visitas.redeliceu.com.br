@@ -41,9 +41,6 @@ class DesafioController extends Controller
         Desafio::TIPO_MELHOR_VENDEDOR => 'Melhor vendedor',
     ];
 
-    /** Quantos dias o início retroativo pode voltar (R-05). */
-    public const RETROATIVO_MAX_DIAS = 92;
-
     public function __construct(
         private readonly UnitAccess $unitAccess,
         private readonly ChallengeScoreboard $scoreboard,
@@ -156,7 +153,7 @@ class DesafioController extends Controller
     {
         $user = $this->user($request);
         $individual = $request->input('tipo') === Desafio::TIPO_META_UNIDADE;
-        // Retroativo (R-05): o início pode estar no passado e conta desde 00:00 daquele dia.
+        // Retroativo (R-05): o início pode estar no passado, sem limite, e conta desde 00:00 daquele dia.
         $retroativo = $request->boolean('retroativo');
         $data = $request->validate([
             'tipo' => ['required', Rule::in(Desafio::TIPOS)],
@@ -168,15 +165,13 @@ class DesafioController extends Controller
             'metas.*' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'alvo' => [Rule::requiredIf($request->input('tipo') === Desafio::TIPO_CORRIDA), 'nullable', 'integer', 'min:1', 'max:500'],
             'inicio' => $retroativo
-                ? ['required', 'date_format:Y-m-d', 'before_or_equal:today', 'after_or_equal:'.now()->subDays(self::RETROATIVO_MAX_DIAS)->toDateString()]
+                ? ['required', 'date_format:Y-m-d', 'before_or_equal:today']
                 : ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'fim' => ['required', 'date_format:Y-m-d', 'after_or_equal:inicio', 'after_or_equal:today'],
             'pontos' => ['required', 'integer', Rule::in(array_keys(Desafio::TABELA_PONTOS))],
             'premio' => ['nullable', 'string', 'max:160'],
         ], [
-            'inicio.after_or_equal' => $retroativo
-                ? 'O início retroativo pode voltar no máximo '.self::RETROATIVO_MAX_DIAS.' dias.'
-                : 'O desafio não pode começar no passado. Marque "Contar retroativo" para incluir dias anteriores.',
+            'inicio.after_or_equal' => 'O desafio não pode começar no passado. Marque "Contar retroativo" para incluir dias anteriores.',
             'inicio.before_or_equal' => 'Com "Contar retroativo", o início precisa ser hoje ou antes.',
             'fim.after_or_equal' => 'O fim precisa ser hoje ou depois, e igual ou depois do início.',
             'alvo.required' => 'Informe quantas matrículas a corrida exige.',

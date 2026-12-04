@@ -442,14 +442,17 @@ class DesafiosTest extends TestCase
         ];
 
         $this->actingAs($master)->post(route('desafios.store'), $payload)->assertSessionHasErrors('inicio');
-        $this->actingAs($master)->post(route('desafios.store'), [...$payload, 'retroativo' => true, 'inicio' => '2026-08-01'])
-            ->assertSessionHasErrors('inicio');
         $this->actingAs($master)->post(route('desafios.store'), [...$payload, 'retroativo' => true, 'inicio' => '2026-11-01', 'fim' => '2026-11-30'])
             ->assertSessionHasErrors('fim');
         $this->actingAs($master)->post(route('desafios.store'), [...$payload, 'retroativo' => true])->assertRedirect();
 
         $desafio = Desafio::query()->firstOrFail();
         $this->assertSame('2026-12-01 00:00:00', $desafio->inicio->toDateTimeString());
+
+        // Sem limite de dias: início bem antigo também é aceito.
+        $this->actingAs($master)->post(route('desafios.store'), [...$payload, 'retroativo' => true, 'inicio' => '2026-01-01'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('2026-01-01 00:00:00', Desafio::query()->latest('id')->firstOrFail()->inicio->toDateTimeString());
 
         $this->enroll($this->norte);
         $placar = app(ChallengeScoreboard::class)->compute($desafio);
