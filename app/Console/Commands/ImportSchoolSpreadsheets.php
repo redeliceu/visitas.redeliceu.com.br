@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\PlanilhaSincronizacao;
 use App\Models\Unidade;
 use App\Support\GoogleSheets\GoogleCredentialsMissing;
 use App\Support\GoogleSheets\GoogleDriveClient;
@@ -67,8 +68,21 @@ class ImportSchoolSpreadsheets extends Command
         $failed = false;
 
         foreach ($units as $unit) {
-            [$situation, $result] = $this->importUnit($importer, $drive, $unit, $dryRun);
+            [$situation, $result, $message] = $this->importUnit($importer, $drive, $unit, $dryRun);
             $failed = $failed || $situation !== 'ok';
+
+            // Guarda o que não entrou para a tela "Pendências da planilha" (só execuções reais).
+            if (! $dryRun) {
+                PlanilhaSincronizacao::query()->create([
+                    'unidade_id' => $unit->id,
+                    'executada_em' => now(),
+                    'situacao' => $situation === 'ok' ? PlanilhaSincronizacao::SITUACAO_OK : PlanilhaSincronizacao::SITUACAO_ERRO,
+                    'erro' => $message,
+                    'criadas' => $result['created'] ?? 0,
+                    'completadas' => $result['updated'] ?? 0,
+                    'linhas_irregulares' => $result['failed_details'] ?? [],
+                ]);
+            }
 
             $counts = $result === null ? [] : [
                 'criadas' => $result['created'],
@@ -98,6 +112,12 @@ class ImportSchoolSpreadsheets extends Command
             ]);
         }
 
+        if (! $dryRun) {
+            PlanilhaSincronizacao::query()
+                ->where('executada_em', '<', now()->subDays(PlanilhaSincronizacao::DIAS_HISTORICO))
+                ->delete();
+        }
+
         $this->table(
             ['Unidade', 'Situação', $dryRun ? 'Seriam criadas' : 'Leads criadas', 'Leads completadas', 'Agendamentos', 'Visitas', 'Linhas com erro'],
             $rows,
@@ -107,7 +127,9 @@ class ImportSchoolSpreadsheets extends Command
     }
 
     /**
-     * @return array{0: string, 1: array{created: int, updated: int, sellers_created: int, appointments_created: int, appointments_updated: int, visits_created: int, visits_updated: int, imported_without_date: int, imported_without_contact: int, failed_rows: list<string>, raw_value_warnings: list<string>, unmatched_series: array<string, int>}|null}
+     * Third item: a message the sales team can act on when the whole unit failed.
+     *
+     * @return array{0: string, 1: array{created: int, updated: int, sellers_created: int, appointments_created: int, appointments_updated: int, visits_created: int, visits_updated: int, imported_without_date: int, imported_without_contact: int, failed_rows: list<string>, failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null}>, raw_value_warnings: list<string>, unmatched_series: array<string, int>}|null, 2: string|null}
      */
     private function importUnit(
         LegacyLeadImportService $importer,
@@ -118,24 +140,26 @@ class ImportSchoolSpreadsheets extends Command
         $path = tempnam(sys_get_temp_dir(), 'planilha-');
 
         if ($path === false) {
-            return ['erro: arquivo temporário', null];
+            return ['erro: arquivo temporário', null, 'Falha interna ao preparar o download. Avise o suporte.'];
         }
 
         try {
             $drive->downloadSpreadsheet((string) $unit->planilha_google_id, $path);
             $result = $importer->importFile($path, $unit->id, null, fillOnly: true, dryRun: $dryRun);
         } catch (GoogleDriveRequestFailed $exception) {
-            $this->line("Unidade {$unit->id}: ".$exception->describe(GoogleDriveClient::serviceAccountEmail()));
+            $description = $exception->describe(GoogleDriveClient::serviceAccountEmail());
+            $this->line("Unidade {$unit->id}: ".$description);
 
-            return ['erro: Google HTTP '.($exception->status ?? 'conexão'), null];
+            return ['erro: Google HTTP '.($exception->status ?? 'conexão'), null, 'A planilha não pôde ser baixada: '.$description];
         } catch (ValidationException $exception) {
-            $this->line("Unidade {$unit->id}: ".collect($exception->errors())->flatten()->first());
+            $reason = (string) collect($exception->errors())->flatten()->first();
+            $this->line("Unidade {$unit->id}: ".$reason);
 
-            return ['erro: planilha inválida', null];
+            return ['erro: planilha inválida', null, 'A planilha foi baixada, mas não pôde ser lida: '.$reason];
         } catch (Throwable $exception) {
             report($exception);
 
-            return ['erro: '.class_basename($exception), null];
+            return ['erro: '.class_basename($exception), null, 'A importação falhou por um erro interno ('.class_basename($exception).'). Avise o suporte.'];
         } finally {
             @unlink($path);
         }
@@ -153,6 +177,6 @@ class ImportSchoolSpreadsheets extends Command
             ),
         );
 
-        return ['ok', $result];
+        return ['ok', $result, null];
     }
 }
