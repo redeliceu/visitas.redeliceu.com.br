@@ -22,3 +22,8 @@ Schedule::command('planilhas:importar-leads')
     ->timezone('America/Sao_Paulo')
     ->withoutOverlapping(120)
     ->when(fn (): bool => (bool) config('services.google_sheets.import_enabled'));
+
+// D-043: apuração dos desafios entre unidades a cada 15 minutos.
+Schedule::command('desafios:apurar')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(30);

@@ -13,6 +13,7 @@ type Props = {
         | 'home'
         | 'turmas'
         | 'campanhas'
+        | 'desafios'
         | 'relatorios'
         | 'vendedores'
         | 'painel-vendas'
@@ -23,6 +24,8 @@ type Props = {
     units: Unit[];
     selectedUnitId: number | null;
     preservedQuery?: Record<string, string>;
+    /** Conteúdo ocupa toda a área (sem respiro), ex.: arena dos desafios. */
+    fullBleed?: boolean;
     children: ReactNode;
 };
 
@@ -67,6 +70,12 @@ const navigation = [
         key: 'campanhas',
     },
     {
+        href: '/desafios',
+        icon: 'fa-rocket',
+        label: 'Desafios',
+        key: 'desafios',
+    },
+    {
         href: '/relatorios',
         icon: 'fa-file-csv',
         label: 'Relatórios',
@@ -81,6 +90,7 @@ export default function VisitLayout({
     units,
     selectedUnitId,
     preservedQuery = {},
+    fullBleed = false,
     children,
 }: Props) {
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -205,7 +215,9 @@ export default function VisitLayout({
                     onClick={() => setSidebarOpen(false)}
                     type="button"
                 />
-                <main className="main-content">
+                <main
+                    className={`main-content${fullBleed ? ' is-full-bleed' : ''}`}
+                >
                     <header className="topbar">
                         <button
                             aria-label="Abrir menu"

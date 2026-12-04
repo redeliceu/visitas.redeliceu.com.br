@@ -1,0 +1,329 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Desafio;
+use App\Models\DesafioComentario;
+use App\Models\DesafioResultado;
+use App\Models\Lead;
+use App\Models\Matricula;
+use App\Models\MatriculaAudit;
+use App\Models\Unidade;
+use App\Models\User;
+use App\Models\Vendedor;
+use App\Models\Visita;
+use App\Support\Desafios\ChallengeScoreboard;
+use App\Support\Desafios\MonthlyRanking;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class DesafiosTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Unidade $norte;
+
+    private Unidade $sul;
+
+    private Unidade $leste;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['inertia.ssr.enabled' => false]);
+        $this->travelTo(Carbon::parse('2026-12-07 08:00:00'));
+        $this->norte = Unidade::query()->create(['nome' => 'Unidade Norte']);
+        $this->sul = Unidade::query()->create(['nome' => 'Unidade Sul']);
+        $this->leste = Unidade::query()->create(['nome' => 'Unidade Leste']);
+    }
+
+    public function test_only_enrollments_made_during_the_challenge_count_once_per_student(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_MAIS_MATRICULAS);
+        $lead = $this->lead($this->norte);
+
+        $this->travelTo(Carbon::parse('2026-12-05 10:00:00'));
+        $antiga = $this->enroll($this->norte); // antes do desafio
+        $antiga->update(['status' => 'Cancelada']);
+
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+        $this->enroll($this->norte, $lead);
+        $this->enroll($this->norte, $lead); // mesmo aluno: duplicada (R-13)
+        $this->enroll($this->sul)->update(['status' => 'Cancelada']); // R-12
+        // Antiga reativada durante o desafio: muda "data", mas não conta (R-11).
+        $antiga->update(['status' => 'Ativa', 'data' => now()]);
+        MatriculaAudit::query()->create(['matricula_id' => $antiga->id, 'acao' => 'Reativada', 'status' => 'Ativa']);
+
+        $this->travelTo(Carbon::parse('2026-12-08 11:00:00'));
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(['Unidade Norte' => 1, 'Unidade Leste' => 0, 'Unidade Sul' => 0], $this->values($placar));
+        $this->assertSame(1, $placar['descartes']['duplicadas']);
+        $this->assertSame(1, $placar['descartes']['canceladas']);
+        $this->assertSame(1, $placar['descartes']['reativadas_fora_do_periodo']);
+        $this->assertSame(3, $placar['rows'][0]['pontos']);
+        $this->assertSame(0, $placar['rows'][1]['pontos']);
+    }
+
+    public function test_imported_and_late_visits_do_not_count(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_MAIS_VISITAS);
+
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+        $this->visit($this->sul, '2026-12-08');
+        $this->visit($this->sul, '2026-12-08');
+        $this->visit($this->norte, '2026-12-08');
+        $this->visit($this->norte, '2026-12-08', 'Planilha Google');
+        $this->visit($this->norte, '2026-12-07', 'Importação histórica');
+        $this->visit($this->leste, '2026-11-30'); // data fora do período
+
+        $this->travelTo(Carbon::parse('2026-12-13 10:00:00')); // depois da janela de conferência
+        $this->visit($this->norte, '2026-12-11');
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(['Unidade Sul' => 2, 'Unidade Norte' => 1, 'Unidade Leste' => 0], $this->values($placar));
+        $this->assertSame(2, $placar['descartes']['importadas']);
+        $this->assertSame(1, $placar['descartes']['lancadas_fora_do_prazo']);
+        $this->assertSame('2026-12-11 23:59:59', $placar['terminou_em']?->toDateTimeString());
+    }
+
+    public function test_race_ends_when_the_podium_is_full_and_scores_only_finishers(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_CORRIDA, alvo: 2, pontos: 3);
+
+        foreach ([['norte', '09:00'], ['sul', '09:10'], ['norte', '09:20'], ['sul', '09:30'], ['leste', '09:40'], ['leste', '09:50']] as [$unit, $time]) {
+            $this->travelTo(Carbon::parse("2026-12-08 {$time}:00"));
+            $this->enroll($this->{$unit});
+        }
+
+        $this->travelTo(Carbon::parse('2026-12-08 12:00:00'));
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame('2026-12-08 09:50:00', $placar['terminou_em']?->toDateTimeString());
+        $this->assertSame(['Unidade Norte', 'Unidade Sul', 'Unidade Leste'], array_column($placar['rows'], 'rotulo'));
+        $this->assertSame([3, 2, 1], array_column($placar['rows'], 'pontos'));
+        app(ChallengeScoreboard::class)->apurar($desafio);
+        $this->assertSame(Desafio::STATUS_APURACAO, $desafio->fresh()->status());
+    }
+
+    public function test_first_enrollment_race_ends_at_the_first_enrollment(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_CORRIDA, alvo: 1, pontos: 1);
+
+        $this->travelTo(Carbon::parse('2026-12-08 10:42:00'));
+        $this->enroll($this->sul);
+        $this->travelTo(Carbon::parse('2026-12-08 11:00:00'));
+        $this->enroll($this->norte);
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame('Unidade Sul', $placar['rows'][0]['rotulo']);
+        $this->assertSame([1, 0, 0], array_column($placar['rows'], 'pontos'));
+        $this->assertSame(0, $placar['rows'][1]['valor'], 'Depois do término nada mais conta.');
+    }
+
+    public function test_result_is_frozen_after_the_review_window_and_feeds_the_monthly_ranking(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_MAIS_MATRICULAS, pontos: 3);
+        $desafio->update(['fim' => '2026-12-08 10:00:00']);
+        $this->travelTo(Carbon::parse('2026-12-08 09:30:00'));
+        $this->enroll($this->leste);
+
+        $this->travelTo(Carbon::parse('2026-12-09 09:59:00'));
+        $this->artisan('desafios:apurar')->assertSuccessful();
+        $this->assertNull($desafio->fresh()->congelado_em, 'Ainda na janela de conferência.');
+
+        $this->travelTo(Carbon::parse('2026-12-09 10:15:00'));
+        $this->artisan('desafios:apurar')->assertSuccessful();
+        $desafio->refresh();
+        $this->assertNotNull($desafio->congelado_em);
+        $this->assertSame(Desafio::STATUS_ENCERRADO, $desafio->status());
+
+        // Nada muda depois de congelado.
+        $this->enroll($this->norte);
+        app(ChallengeScoreboard::class)->apurar($desafio);
+        $this->assertSame(1, DesafioResultado::query()->where('desafio_id', $desafio->id)->where('posicao', 1)->count());
+        $this->assertSame($this->leste->id, DesafioResultado::query()->where('posicao', 1)->value('unidade_id'));
+
+        $ranking = app(MonthlyRanking::class)->build(now());
+        $this->assertSame('Unidade Leste', $ranking[0]['nome']);
+        $this->assertSame(3, $ranking[0]['pontos']);
+        $this->assertSame(1, $ranking[0]['vitorias']);
+    }
+
+    public function test_cancelling_an_enrollment_during_review_changes_the_winner(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_CORRIDA, alvo: 1, pontos: 1);
+        $this->travelTo(Carbon::parse('2026-12-08 10:00:00'));
+        $errada = $this->enroll($this->norte);
+        $this->travelTo(Carbon::parse('2026-12-08 11:00:00'));
+        $this->enroll($this->sul);
+
+        $this->travelTo(Carbon::parse('2026-12-08 15:00:00'));
+        $errada->update(['status' => 'Cancelada']);
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame('Unidade Sul', $placar['rows'][0]['rotulo']);
+        $this->assertSame('2026-12-08 11:00:00', $placar['terminou_em']?->toDateTimeString());
+    }
+
+    public function test_seller_challenge_uses_visit_seller_then_lead_seller_and_gives_no_unit_points(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_MELHOR_VENDEDOR);
+        $ana = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Ana']);
+        $bia = Vendedor::query()->create(['unidade_id' => $this->sul->id, 'nome' => 'Bia']);
+
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+        $this->enroll($this->norte, null, $ana);
+        $this->enroll($this->norte, $this->lead($this->norte, $ana));
+        $this->enroll($this->sul, null, $bia);
+        $this->enroll($this->sul);
+
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(['Ana · Unidade Norte' => 2, 'Bia · Unidade Sul' => 1], $this->values($placar));
+        $this->assertSame(1, $placar['sem_vendedor']);
+        $this->assertSame([0, 0], array_column($placar['rows'], 'pontos'));
+    }
+
+    public function test_only_master_creates_and_a_today_start_begins_at_creation_time(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-07 14:30:00'));
+        $gestor = User::factory()->create(['role' => User::ROLE_GESTOR]);
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $payload = ['tipo' => Desafio::TIPO_CORRIDA, 'alvo' => 1, 'inicio' => '2026-12-07', 'fim' => '2026-12-07', 'pontos' => 1];
+
+        $this->actingAs($gestor)->post(route('desafios.store'), $payload)->assertForbidden();
+        $this->actingAs($master)->post(route('desafios.store'), $payload)->assertRedirect();
+
+        $desafio = Desafio::query()->firstOrFail();
+        $this->assertSame('Primeira matrícula', $desafio->titulo);
+        $this->assertSame('2026-12-07 14:30:00', $desafio->inicio->toDateTimeString());
+        $this->assertSame('2026-12-07 23:59:59', $desafio->fim->toDateTimeString());
+        $this->assertEqualsCanonicalizing([$this->norte->id, $this->sul->id, $this->leste->id], $desafio->unidade_ids);
+
+        $this->actingAs($master)->post(route('desafios.store'), [...$payload, 'inicio' => '2026-12-01'])
+            ->assertSessionHasErrors('inicio');
+    }
+
+    public function test_everyone_sees_the_arena_and_can_comment_and_react(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_MAIS_MATRICULAS);
+        $vendedor = User::factory()->create(['role' => User::ROLE_ATENDIMENTO]);
+        $vendedor->unidades()->attach($this->norte);
+        $outro = User::factory()->create(['role' => User::ROLE_ATENDIMENTO]);
+        $outro->unidades()->attach($this->sul);
+
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+        $this->enroll($this->sul);
+
+        $this->actingAs($vendedor)->get(route('desafios.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('desafios/index')
+                ->has('challenges', 1)
+                ->has('challenges.0.rows', 3)
+                ->where('challenges.0.rows.0.rotulo', 'Unidade Sul')
+                ->where('canManage', false));
+
+        $this->actingAs($vendedor)->post(route('desafios.comentarios.store', $desafio), ['texto' => 'Bora, Norte!'])->assertRedirect();
+        $this->actingAs($vendedor)->post(route('desafios.reacoes.store', $desafio), ['tipo' => 'foguete'])->assertRedirect();
+
+        $this->actingAs($vendedor)->get(route('desafios.show', $desafio))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('desafios/show')
+                ->has('comments', 1)
+                ->where('reactions.0.total', 1)
+                ->where('reactions.0.minha', true)
+                ->where('audit', null));
+
+        $this->actingAs($vendedor)->post(route('desafios.reacoes.store', $desafio), ['tipo' => 'foguete']);
+        $this->assertSame(0, $desafio->reacoes()->count(), 'Reagir de novo desfaz a reação.');
+
+        $comment = DesafioComentario::query()->firstOrFail();
+        $this->actingAs($outro)->delete(route('desafios.comentarios.destroy', $comment))->assertForbidden();
+
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $this->actingAs($master)->get(route('desafios.show', $desafio))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('audit.rows', 3)
+                ->where('audit.rows.0.registros.0.vendedor', 'Sem vendedor'));
+        $this->actingAs($master)->delete(route('desafios.comentarios.destroy', $comment))->assertRedirect();
+        $this->assertModelMissing($comment);
+    }
+
+    public function test_cancelled_challenge_gives_no_points(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_CORRIDA, alvo: 1, pontos: 3);
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $this->travelTo(Carbon::parse('2026-12-08 10:00:00'));
+        $this->enroll($this->norte);
+
+        $this->actingAs($master)->post(route('desafios.cancel', $desafio))->assertRedirect(route('desafios.index'));
+        $this->travelTo(Carbon::parse('2026-12-10 10:00:00'));
+        $this->artisan('desafios:apurar')->assertSuccessful();
+
+        $this->assertNull($desafio->fresh()->congelado_em);
+        $this->assertSame(0, app(MonthlyRanking::class)->build(now())[0]['pontos']);
+    }
+
+    private function challenge(string $tipo, ?int $alvo = null, int $pontos = 3): Desafio
+    {
+        return Desafio::query()->create([
+            'titulo' => 'Teste',
+            'tipo' => $tipo,
+            'alvo' => $alvo,
+            'inicio' => '2026-12-07 08:00:00',
+            'fim' => '2026-12-11 23:59:59',
+            'pontos' => $pontos,
+            'unidade_ids' => [$this->norte->id, $this->sul->id, $this->leste->id],
+        ]);
+    }
+
+    private function lead(Unidade $unit, ?Vendedor $seller = null): Lead
+    {
+        return Lead::query()->create([
+            'unidade_id' => $unit->id,
+            'vendedor_id' => $seller?->id,
+            'data' => now(),
+            'responsavel' => 'Família teste',
+        ]);
+    }
+
+    private function visit(Unidade $unit, string $date, ?string $fonte = 'Manual', ?Lead $lead = null, ?Vendedor $seller = null): Visita
+    {
+        return Visita::query()->create([
+            'unidade_id' => $unit->id,
+            'lead_id' => $lead?->id,
+            'vendedor_id' => $seller?->id,
+            'data' => $date,
+            'responsavel' => 'Família teste',
+            'status' => 'Aguardando',
+            'fonte' => $fonte,
+        ]);
+    }
+
+    private function enroll(Unidade $unit, ?Lead $lead = null, ?Vendedor $seller = null): Matricula
+    {
+        $visit = $this->visit($unit, now()->toDateString(), 'Manual', $lead, $seller);
+
+        return Matricula::query()->create([
+            'unidade_id' => $unit->id,
+            'lead_id' => $lead?->id,
+            'visita_id' => $visit->id,
+            'data' => now(),
+            'status' => 'Ativa',
+        ]);
+    }
+
+    /**
+     * @param  array{rows: list<array{rotulo: string, valor: int}>}  $placar
+     * @return array<string, int>
+     */
+    private function values(array $placar): array
+    {
+        return collect($placar['rows'])->mapWithKeys(fn (array $row): array => [$row['rotulo'] => $row['valor']])->all();
+    }
+}

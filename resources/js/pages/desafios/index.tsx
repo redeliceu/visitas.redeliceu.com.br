@@ -1,0 +1,997 @@
+import { useForm, usePoll } from '@inertiajs/react';
+import {
+    ArrowRight,
+    CalendarDays,
+    Flag,
+    Gift,
+    Rocket,
+    Sparkles,
+    Trophy,
+    Zap,
+} from 'lucide-react';
+import {
+    AnimatePresence,
+    motion,
+    MotionConfig,
+    useReducedMotion,
+} from 'motion/react';
+import type { FormEvent } from 'react';
+import { useMemo, useState } from 'react';
+import type { TickerItem } from '@/components/desafios/arena';
+import {
+    ClockBlocks,
+    GoldBar,
+    RaceTrack,
+    ReactionBar,
+    Starfield,
+    Ticker,
+    useVictory,
+    VictoryOverlay,
+} from '@/components/desafios/arena';
+import type { Challenge, Reaction } from '@/components/desafios/shared';
+import {
+    featuredChallenge,
+    formatDate,
+    Emoji,
+    medalColors,
+    medalEmojis,
+    pointsLabel,
+    pointsTable,
+    relativeTime,
+    StatusChip,
+    useClock,
+} from '@/components/desafios/shared';
+import RecordModal, { Field } from '@/components/visitas/RecordModal';
+import VisitLayout from '@/components/visitas/VisitLayout';
+import type { Auth } from '@/types/auth';
+
+type RankingRow = {
+    unidade_id: number;
+    nome: string;
+    pontos: number;
+    vitorias: number;
+    posicao: number;
+};
+type FeedItem = {
+    key: string;
+    unidade: string;
+    texto: string;
+    desafio: string;
+    em: string;
+};
+type CrewMember = {
+    vendedor_id: number;
+    nome: string;
+    unidade: string;
+    matriculas: number;
+    sequencia: number;
+};
+type Props = {
+    auth: Auth;
+    units: Array<{ id: number; nome: string }>;
+    selectedUnitId: number | null;
+    challenges: Challenge[];
+    finished: Challenge[];
+    ranking: RankingRow[];
+    month: string;
+    feed: FeedItem[];
+    crew: CrewMember[];
+    crewCounts: Record<string, number>;
+    reactions: Record<string, Reaction[]>;
+    reactionTotals: Record<string, number>;
+    canManage: boolean;
+    tipos: Record<string, string>;
+};
+type Periodo = 'hoje' | 'semana' | 'mes' | 'datas';
+type NewChallenge = {
+    tipo: string;
+    titulo: string;
+    alvo: string;
+    inicio: string;
+    fim: string;
+    pontos: string;
+    premio: string;
+};
+
+const tipoHints: Record<string, string> = {
+    corrida:
+        'Quem chegar primeiro ao número de matrículas vence. Use 1 para "primeira matrícula".',
+    mais_matriculas: 'Vence a unidade com mais matrículas no período.',
+    mais_visitas: 'Vence a unidade com mais visitas realizadas no período.',
+    melhor_vendedor:
+        'Ranking de vendedores por matrículas. Vale destaque, não pontua unidade.',
+};
+
+function isoDate(date: Date): string {
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+
+    return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function periodDates(periodo: Periodo): { inicio: string; fim: string } {
+    const today = new Date();
+    const end = new Date(today);
+    if (periodo === 'semana') {
+        end.setDate(today.getDate() + ((6 - today.getDay() + 7) % 7));
+    }
+    if (periodo === 'mes') {
+        end.setMonth(today.getMonth() + 1, 0);
+    }
+
+    return { inicio: isoDate(today), fim: isoDate(end) };
+}
+
+function isoWeek(date: Date): number {
+    const day = new Date(
+        Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()),
+    );
+    const weekday = day.getUTCDay() || 7;
+    day.setUTCDate(day.getUTCDate() + 4 - weekday);
+    const yearStart = new Date(Date.UTC(day.getUTCFullYear(), 0, 1));
+
+    return Math.ceil(
+        ((day.getTime() - yearStart.getTime()) / 86400000 + 1) / 7,
+    );
+}
+
+function NewChallengeModal({
+    tipos,
+    onClose,
+}: {
+    tipos: Record<string, string>;
+    onClose: () => void;
+}) {
+    const [periodo, setPeriodo] = useState<Periodo>('semana');
+    const form = useForm<NewChallenge>({
+        tipo: 'corrida',
+        titulo: '',
+        alvo: '1',
+        ...periodDates('semana'),
+        pontos: '3',
+        premio: '',
+    });
+
+    function choosePeriod(next: Periodo) {
+        setPeriodo(next);
+        if (next !== 'datas') {
+            const dates = periodDates(next);
+            form.setData((data) => ({ ...data, ...dates }));
+        }
+    }
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        form.post('/desafios', { onSuccess: onClose });
+    }
+
+    return (
+        <RecordModal
+            className="mm-modal"
+            onClose={onClose}
+            onSubmit={submit}
+            processing={form.processing}
+            submitLabel="Lançar desafio"
+            title="Nova missão"
+        >
+            <Field error={form.errors.tipo} label="Tipo de desafio">
+                <select
+                    value={form.data.tipo}
+                    onChange={(event) =>
+                        form.setData('tipo', event.target.value)
+                    }
+                >
+                    {Object.entries(tipos).map(([value, label]) => (
+                        <option key={value} value={value}>
+                            {label}
+                        </option>
+                    ))}
+                </select>
+                <small className="mm-hint">{tipoHints[form.data.tipo]}</small>
+            </Field>
+            {form.data.tipo === 'corrida' && (
+                <Field error={form.errors.alvo} label="Meta de matrículas">
+                    <input
+                        min={1}
+                        max={500}
+                        type="number"
+                        value={form.data.alvo}
+                        onChange={(event) =>
+                            form.setData('alvo', event.target.value)
+                        }
+                    />
+                </Field>
+            )}
+            <div className="mm-field-group">
+                <span className="mm-field-label">Período</span>
+                <div className="mm-segmented" role="radiogroup">
+                    {(
+                        [
+                            ['hoje', 'Hoje'],
+                            ['semana', 'Esta semana'],
+                            ['mes', 'Este mês'],
+                            ['datas', 'Escolher datas'],
+                        ] as Array<[Periodo, string]>
+                    ).map(([value, label]) => (
+                        <button
+                            aria-checked={periodo === value}
+                            className={periodo === value ? 'active' : ''}
+                            key={value}
+                            onClick={() => choosePeriod(value)}
+                            role="radio"
+                            type="button"
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+                {periodo === 'datas' ? (
+                    <div className="mm-two">
+                        <Field error={form.errors.inicio} label="Início">
+                            <input
+                                type="date"
+                                value={form.data.inicio}
+                                onChange={(event) =>
+                                    form.setData('inicio', event.target.value)
+                                }
+                            />
+                        </Field>
+                        <Field error={form.errors.fim} label="Fim">
+                            <input
+                                type="date"
+                                value={form.data.fim}
+                                onChange={(event) =>
+                                    form.setData('fim', event.target.value)
+                                }
+                            />
+                        </Field>
+                    </div>
+                ) : (
+                    <small className="mm-hint">
+                        <CalendarDays size={13} /> De{' '}
+                        {form.data.inicio.split('-').reverse().join('/')} até{' '}
+                        {form.data.fim.split('-').reverse().join('/')}.
+                        Começando hoje, só conta o que acontecer depois de
+                        lançar.
+                    </small>
+                )}
+                {(form.errors.inicio || form.errors.fim) &&
+                    periodo !== 'datas' && (
+                        <span className="field-error">
+                            {form.errors.inicio ?? form.errors.fim}
+                        </span>
+                    )}
+            </div>
+            <div className="mm-field-group">
+                <span className="mm-field-label">Vale quantos pontos?</span>
+                <div className="mm-segmented" role="radiogroup">
+                    {[
+                        ['1', '1 pt · rápido'],
+                        ['3', '3 pts · semana'],
+                        ['5', '5 pts · mês'],
+                    ].map(([value, label]) => (
+                        <button
+                            aria-checked={form.data.pontos === value}
+                            className={
+                                form.data.pontos === value ? 'active' : ''
+                            }
+                            key={value}
+                            onClick={() => form.setData('pontos', value)}
+                            role="radio"
+                            type="button"
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+                <small className="mm-hint">
+                    1 pt: só o 1º lugar. 3 pts: 3/2/1. 5 pts: 5/3/1.
+                </small>
+            </div>
+            <Field error={form.errors.titulo} label="Nome (opcional)">
+                <input
+                    maxLength={120}
+                    placeholder="Gerado automaticamente se ficar vazio"
+                    value={form.data.titulo}
+                    onChange={(event) =>
+                        form.setData('titulo', event.target.value)
+                    }
+                />
+            </Field>
+            <Field error={form.errors.premio} label="Prêmio (opcional)">
+                <input
+                    maxLength={160}
+                    placeholder="Ex.: café da manhã para a equipe"
+                    value={form.data.premio}
+                    onChange={(event) =>
+                        form.setData('premio', event.target.value)
+                    }
+                />
+            </Field>
+            <p className="mm-hint">
+                Participam todas as unidades ativas. Depois de lançado, as
+                regras não mudam; o master só pode cancelar.
+            </p>
+        </RecordModal>
+    );
+}
+
+function PrizeCard({ challenge }: { challenge: Challenge | null }) {
+    const calm = useReducedMotion();
+    const clock = useClock(
+        challenge?.status === 'ativo' ? challenge.fim : null,
+    );
+    const time = clock
+        ? `${clock.parts[0].v !== '00' ? `${clock.parts[0].v}d ` : ''}${clock.parts[1].v}:${clock.parts[2].v}:${clock.parts[3].v}`
+        : '--:--:--';
+
+    return (
+        <motion.section
+            aria-label="Prêmio da missão"
+            className="mm-card mm-card-turbo"
+            animate={
+                calm
+                    ? undefined
+                    : {
+                          boxShadow: [
+                              '0 0 0 0 rgba(242,182,50,.6)',
+                              '0 0 0 16px rgba(242,182,50,0)',
+                          ],
+                      }
+            }
+            transition={{ duration: 1.6, repeat: Infinity, ease: 'easeOut' }}
+        >
+            <span className="mm-kicker">
+                <Zap size={14} />{' '}
+                {challenge?.premio ? 'Prêmio da missão' : 'Vale pontos'}
+            </span>
+            <h2>
+                {challenge?.premio ??
+                    (challenge && challenge.tipo !== 'melhor_vendedor'
+                        ? `${challenge.pontos} ${challenge.pontos === 1 ? 'ponto' : 'pontos'} no ranking`
+                        : 'Destaque da rede')}
+            </h2>
+            <p>
+                {challenge
+                    ? `${pointsTable(challenge.pontos)}. Resultado oficial 24 h depois do fim, após a conferência.`
+                    : 'Quando uma missão estiver no ar, o prêmio e o tempo restante aparecem aqui.'}
+            </p>
+            <strong className="mm-turbo-clock">{time}</strong>
+        </motion.section>
+    );
+}
+
+export default function DesafiosIndex({
+    auth,
+    units,
+    selectedUnitId,
+    challenges,
+    finished,
+    ranking,
+    month,
+    feed,
+    crew,
+    crewCounts,
+    reactions,
+    reactionTotals,
+    canManage,
+    tipos,
+}: Props) {
+    const [creating, setCreating] = useState(false);
+    usePoll(60000, {
+        only: [
+            'challenges',
+            'finished',
+            'ranking',
+            'feed',
+            'crew',
+            'reactions',
+            'reactionTotals',
+        ],
+    });
+
+    const featured = featuredChallenge(challenges);
+    const others = challenges.filter(
+        (challenge) => challenge.id !== featured?.id,
+    );
+    const now = new Date();
+    const maxPoints = Math.max(1, ...ranking.map((row) => row.pontos));
+    const maxCrew = Math.max(1, ...crew.map((member) => member.matriculas));
+
+    const recentWin = useMemo(() => {
+        const candidate = finished[0];
+        if (!candidate?.congelado_em) {
+            return null;
+        }
+        const age = Date.now() - new Date(candidate.congelado_em).getTime();
+
+        return age < 3 * 86400000 &&
+            candidate.rows.some((row) => row.pontos > 0)
+            ? candidate
+            : null;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [finished[0]?.id, finished[0]?.congelado_em]);
+    const victory = useVictory(recentWin);
+    const [celebrating, setCelebrating] = useState<Challenge | null>(null);
+    const overlay = celebrating ?? (victory.open ? recentWin : null);
+
+    const ticker: TickerItem[] = [
+        ...feed.slice(0, 5).map((item) => ({
+            tag: 'AO VIVO',
+            text: `${item.unidade} ${item.texto} · ${item.desafio}`,
+        })),
+        ...challenges
+            .filter(
+                (challenge) =>
+                    challenge.status === 'ativo' &&
+                    challenge.rows[0]?.valor > 0,
+            )
+            .map((challenge) => ({
+                tag: 'LIDERANÇA',
+                text: `${challenge.rows[0].rotulo.split(' · ')[0]} lidera ${challenge.titulo}`,
+            })),
+        ...(ranking[0]?.pontos > 0
+            ? [
+                  {
+                      tag: 'RANKING',
+                      text: `${ranking[0].nome} lidera ${month} com ${ranking[0].pontos} pts`,
+                  },
+              ]
+            : []),
+        ...finished.slice(0, 2).flatMap((challenge) => {
+            const winner = challenge.rows.find(
+                (row) => row.posicao === 1 && row.pontos > 0,
+            );
+
+            return winner
+                ? [
+                      {
+                          tag: 'VITÓRIA',
+                          text: `${winner.rotulo.split(' · ')[0]} venceu ${challenge.titulo}`,
+                      },
+                  ]
+                : [];
+        }),
+        ...challenges
+            .filter((challenge) => (reactionTotals[challenge.id] ?? 0) > 0)
+            .map((challenge) => ({
+                tag: 'TORCIDA',
+                text: `${reactionTotals[challenge.id]} reações em ${challenge.titulo}`,
+            })),
+        ...challenges
+            .filter((challenge) => challenge.status === 'agendado')
+            .map((challenge) => ({
+                tag: 'EM BREVE',
+                text: `${challenge.titulo} decola em ${formatDate(challenge.inicio)}`,
+            })),
+    ];
+
+    return (
+        <VisitLayout
+            active="desafios"
+            auth={auth}
+            selectedUnitId={selectedUnitId}
+            fullBleed
+            title="Desafios"
+            units={units}
+        >
+            <MotionConfig reducedMotion="user">
+                <div className="mm-arena">
+                    <Ticker
+                        items={
+                            ticker.length > 0
+                                ? ticker
+                                : [
+                                      {
+                                          tag: 'AO VIVO',
+                                          text: 'Aguardando a primeira matrícula da missão',
+                                      },
+                                  ]
+                        }
+                    />
+                    <div className="mm-main">
+                        <section className="mm-hero">
+                            <div className="mm-hero-copy">
+                                <span className="mm-kicker">
+                                    Temporada {now.getFullYear()} · Semana{' '}
+                                    {isoWeek(now)}
+                                </span>
+                                <h1>Missão Matrícula</h1>
+                                <p>
+                                    {featured ? (
+                                        <>
+                                            Em destaque:{' '}
+                                            <strong>{featured.titulo}</strong> ·{' '}
+                                            {pointsLabel(featured)}.{' '}
+                                            {featured.tipo === 'corrida'
+                                                ? 'Primeira unidade a pousar na Lua leva a missão.'
+                                                : 'Cada matrícula é combustível.'}
+                                        </>
+                                    ) : (
+                                        'Cada matrícula é combustível. Primeira unidade a pousar na Lua leva a missão.'
+                                    )}
+                                </p>
+                            </div>
+                            <div className="mm-hero-side">
+                                <ClockBlocks challenge={featured} />
+                                {canManage && (
+                                    <motion.button
+                                        className="mm-btn-gold"
+                                        onClick={() => setCreating(true)}
+                                        type="button"
+                                        whileHover={{ y: -2 }}
+                                        whileTap={{ scale: 0.96 }}
+                                    >
+                                        <Rocket size={18} /> Nova missão
+                                    </motion.button>
+                                )}
+                            </div>
+                        </section>
+
+                        {featured ? (
+                            <RaceTrack
+                                challenge={featured}
+                                crewCounts={crewCounts}
+                                footer={
+                                    <>
+                                        <span className="mm-race-note">
+                                            <StatusChip
+                                                status={featured.status}
+                                            />{' '}
+                                            Órbitas a cada 25% do caminho. O
+                                            placar atualiza sozinho a cada
+                                            minuto.
+                                        </span>
+                                        <a
+                                            className="mm-btn-gold"
+                                            href={`/desafios/${featured.id}`}
+                                        >
+                                            Ver missão completa{' '}
+                                            <ArrowRight size={16} />
+                                        </a>
+                                    </>
+                                }
+                            />
+                        ) : (
+                            <section
+                                className="mm-race mm-race-idle"
+                                aria-label="Corrida espacial"
+                            >
+                                <Starfield />
+                                <Rocket size={48} color="#75b9ef" />
+                                <h2>Nenhuma missão no ar</h2>
+                                <p>
+                                    {canManage
+                                        ? 'Lance a primeira missão e as unidades entram na corrida automaticamente.'
+                                        : 'Fique de olho: a próxima missão decola em breve.'}
+                                </p>
+                                {canManage && (
+                                    <button
+                                        className="mm-btn-gold"
+                                        onClick={() => setCreating(true)}
+                                        type="button"
+                                    >
+                                        <Rocket size={18} /> Nova missão
+                                    </button>
+                                )}
+                            </section>
+                        )}
+
+                        <div className="mm-cards">
+                            <section
+                                aria-label="Ranking do mês"
+                                className="mm-card"
+                            >
+                                <span className="mm-kicker">
+                                    <Trophy size={14} /> Ranking de {month}
+                                </span>
+                                <h2>
+                                    {ranking[0]?.pontos > 0
+                                        ? `${ranking[0].nome} na frente`
+                                        : 'Pódio do mês'}
+                                </h2>
+                                {ranking.length === 0 ? (
+                                    <p>Sem unidades ativas.</p>
+                                ) : (
+                                    <ol className="mm-ranking">
+                                        {ranking.slice(0, 4).map((row) => (
+                                            <li key={row.unidade_id}>
+                                                <span className="mm-ranking-name">
+                                                    <Emoji
+                                                        name={
+                                                            medalEmojis[
+                                                                Math.min(
+                                                                    row.posicao,
+                                                                    4,
+                                                                ) - 1
+                                                            ]
+                                                        }
+                                                        size={22}
+                                                    />
+                                                    {row.posicao}º {row.nome}
+                                                </span>
+                                                <strong>
+                                                    {row.pontos} pts
+                                                </strong>
+                                                <GoldBar
+                                                    pct={
+                                                        (row.pontos /
+                                                            maxPoints) *
+                                                        100
+                                                    }
+                                                    height={6}
+                                                />
+                                            </li>
+                                        ))}
+                                    </ol>
+                                )}
+                                <span className="mm-card-foot">
+                                    Só entram resultados oficiais (24 h após o
+                                    fim).
+                                </span>
+                            </section>
+
+                            <PrizeCard challenge={featured} />
+
+                            <section
+                                aria-label="Torcida"
+                                className="mm-card"
+                                id="torcida"
+                            >
+                                <span className="mm-kicker">
+                                    <Sparkles size={14} /> Torcida
+                                </span>
+                                <h2>Reações ao vivo</h2>
+                                <p>
+                                    {featured
+                                        ? `Mande energia para a missão ${featured.titulo}. Cada reação sobe como bolha.`
+                                        : 'Quando houver missão no ar, a torcida aparece aqui.'}
+                                </p>
+                                {featured && reactions[featured.id] && (
+                                    <ReactionBar
+                                        challengeId={featured.id}
+                                        reactions={reactions[featured.id]}
+                                    />
+                                )}
+                            </section>
+                        </div>
+
+                        <section
+                            aria-label="Melhores tripulantes"
+                            className="mm-crew"
+                        >
+                            <div className="mm-section-head">
+                                <h2>Tripulantes da semana</h2>
+                                <span>Matrículas de segunda até agora</span>
+                            </div>
+                            {crew.length === 0 ? (
+                                <p className="mm-empty">
+                                    Ninguém matriculou nesta semana ainda. A
+                                    vaga no pódio está aberta!
+                                </p>
+                            ) : (
+                                <ol className="mm-crew-list">
+                                    {crew.map((member, index) => (
+                                        <motion.li
+                                            key={member.vendedor_id}
+                                            initial={{ y: 12, opacity: 0 }}
+                                            animate={{ y: 0, opacity: 1 }}
+                                            transition={{ delay: index * 0.08 }}
+                                        >
+                                            <div className="mm-crew-head">
+                                                <span
+                                                    className="mm-crew-badge"
+                                                    style={{
+                                                        background:
+                                                            medalColors[index],
+                                                    }}
+                                                >
+                                                    {index + 1}º
+                                                </span>
+                                                <span className="mm-crew-name">
+                                                    <strong>
+                                                        {member.nome}
+                                                    </strong>
+                                                    <span>
+                                                        {member.unidade}
+                                                    </span>
+                                                </span>
+                                            </div>
+                                            <span className="mm-crew-total">
+                                                {member.matriculas}{' '}
+                                                {member.matriculas === 1
+                                                    ? 'matrícula'
+                                                    : 'matrículas'}{' '}
+                                                na semana
+                                            </span>
+                                            {member.matriculas / maxCrew >=
+                                            0.8 ? (
+                                                <GoldBar
+                                                    pct={
+                                                        (member.matriculas /
+                                                            maxCrew) *
+                                                        100
+                                                    }
+                                                    height={8}
+                                                />
+                                            ) : (
+                                                <span className="mm-crew-bar">
+                                                    <motion.span
+                                                        initial={{ width: 0 }}
+                                                        animate={{
+                                                            width: `${(member.matriculas / maxCrew) * 100}%`,
+                                                        }}
+                                                        transition={{
+                                                            type: 'spring',
+                                                            stiffness: 80,
+                                                            damping: 16,
+                                                        }}
+                                                    />
+                                                </span>
+                                            )}
+                                            <span className="mm-crew-streak">
+                                                {member.sequencia >= 2 && (
+                                                    <motion.span
+                                                        className="mm-flick"
+                                                        animate={{
+                                                            scale: [1, 1.18, 1],
+                                                            rotate: [-4, 4, -4],
+                                                        }}
+                                                        transition={{
+                                                            duration: 1,
+                                                            repeat: Infinity,
+                                                            ease: 'easeInOut',
+                                                        }}
+                                                    >
+                                                        <Emoji
+                                                            name="fire"
+                                                            size={18}
+                                                        />
+                                                    </motion.span>
+                                                )}
+                                                Sequência: {member.sequencia}{' '}
+                                                {member.sequencia === 1
+                                                    ? 'dia'
+                                                    : 'dias seguidos'}
+                                            </span>
+                                        </motion.li>
+                                    ))}
+                                </ol>
+                            )}
+                        </section>
+
+                        <div className="mm-bottom">
+                            <section
+                                className="mm-panel"
+                                aria-label="Outras missões"
+                            >
+                                <div className="mm-section-head">
+                                    <h2>Outras missões</h2>
+                                    <span>{others.length} no radar</span>
+                                </div>
+                                {others.length === 0 ? (
+                                    <p className="mm-empty">
+                                        Só a missão em destaque está no ar
+                                        agora.
+                                    </p>
+                                ) : (
+                                    <div className="mm-mission-list">
+                                        {others.map((challenge) => (
+                                            <motion.a
+                                                className="mm-mission"
+                                                href={`/desafios/${challenge.id}`}
+                                                key={challenge.id}
+                                                whileHover={{ y: -3 }}
+                                            >
+                                                <div className="mm-mission-head">
+                                                    <strong>
+                                                        {challenge.titulo}
+                                                    </strong>
+                                                    <StatusChip
+                                                        status={
+                                                            challenge.status
+                                                        }
+                                                    />
+                                                </div>
+                                                <span className="mm-mission-meta">
+                                                    {formatDate(
+                                                        challenge.inicio,
+                                                    )}{' '}
+                                                    a{' '}
+                                                    {formatDate(challenge.fim)}{' '}
+                                                    · {pointsLabel(challenge)}
+                                                    {challenge.premio && (
+                                                        <>
+                                                            {' '}
+                                                            · <Gift
+                                                                size={13}
+                                                            />{' '}
+                                                            {challenge.premio}
+                                                        </>
+                                                    )}
+                                                </span>
+                                                {challenge.rows
+                                                    .slice(0, 3)
+                                                    .map((row) => (
+                                                        <span
+                                                            className="mm-mini-lane"
+                                                            key={row.key}
+                                                        >
+                                                            <span>
+                                                                {row.posicao}º{' '}
+                                                                {
+                                                                    row.rotulo.split(
+                                                                        ' · ',
+                                                                    )[0]
+                                                                }
+                                                            </span>
+                                                            <span className="mm-mini-bar">
+                                                                <motion.span
+                                                                    initial={{
+                                                                        width: 0,
+                                                                    }}
+                                                                    animate={{
+                                                                        width: `${row.progresso}%`,
+                                                                    }}
+                                                                    transition={{
+                                                                        type: 'spring',
+                                                                        stiffness: 80,
+                                                                        damping: 16,
+                                                                    }}
+                                                                />
+                                                            </span>
+                                                            <strong>
+                                                                {row.valor}
+                                                            </strong>
+                                                        </span>
+                                                    ))}
+                                            </motion.a>
+                                        ))}
+                                    </div>
+                                )}
+                            </section>
+
+                            <aside className="mm-side">
+                                <section
+                                    className="mm-panel"
+                                    aria-label="Ao vivo"
+                                >
+                                    <h2>
+                                        <span className="mm-live-dot" /> Ao vivo
+                                    </h2>
+                                    {feed.length === 0 ? (
+                                        <p className="mm-empty">
+                                            Os lances aparecem aqui assim que
+                                            acontecem.
+                                        </p>
+                                    ) : (
+                                        <ul className="mm-feed">
+                                            <AnimatePresence initial={false}>
+                                                {feed.map((item) => (
+                                                    <motion.li
+                                                        key={item.key}
+                                                        layout
+                                                        initial={{
+                                                            x: -16,
+                                                            opacity: 0,
+                                                        }}
+                                                        animate={{
+                                                            x: 0,
+                                                            opacity: 1,
+                                                        }}
+                                                    >
+                                                        <Emoji
+                                                            name="bolt"
+                                                            size={18}
+                                                        />
+                                                        <div>
+                                                            <strong>
+                                                                {item.unidade}
+                                                            </strong>{' '}
+                                                            {item.texto}
+                                                            <small>
+                                                                {item.desafio} ·{' '}
+                                                                {relativeTime(
+                                                                    item.em,
+                                                                )}
+                                                            </small>
+                                                        </div>
+                                                    </motion.li>
+                                                ))}
+                                            </AnimatePresence>
+                                        </ul>
+                                    )}
+                                </section>
+
+                                <section
+                                    className="mm-panel"
+                                    aria-label="Encerrados"
+                                >
+                                    <h2>
+                                        <Flag size={18} /> Encerrados
+                                    </h2>
+                                    {finished.length === 0 ? (
+                                        <p className="mm-empty">
+                                            Os vencedores oficiais aparecem
+                                            aqui.
+                                        </p>
+                                    ) : (
+                                        <ul className="mm-finished">
+                                            {finished.map((challenge) => {
+                                                const winner =
+                                                    challenge.rows.find(
+                                                        (row) =>
+                                                            row.posicao === 1 &&
+                                                            row.pontos > 0,
+                                                    );
+
+                                                return (
+                                                    <li key={challenge.id}>
+                                                        <a
+                                                            href={`/desafios/${challenge.id}`}
+                                                        >
+                                                            <span>
+                                                                {
+                                                                    challenge.titulo
+                                                                }
+                                                            </span>
+                                                            <small>
+                                                                <Emoji
+                                                                    name="trophy"
+                                                                    size={16}
+                                                                />{' '}
+                                                                {winner
+                                                                    ? winner.rotulo.split(
+                                                                          ' · ',
+                                                                      )[0]
+                                                                    : 'Sem vencedor'}
+                                                            </small>
+                                                        </a>
+                                                        {winner && (
+                                                            <button
+                                                                aria-label={`Ver comemoração de ${challenge.titulo}`}
+                                                                className="mm-replay"
+                                                                onClick={() =>
+                                                                    setCelebrating(
+                                                                        challenge,
+                                                                    )
+                                                                }
+                                                                type="button"
+                                                            >
+                                                                <Sparkles
+                                                                    size={16}
+                                                                />
+                                                            </button>
+                                                        )}
+                                                    </li>
+                                                );
+                                            })}
+                                        </ul>
+                                    )}
+                                </section>
+                            </aside>
+                        </div>
+                    </div>
+                </div>
+                <AnimatePresence>
+                    {overlay && (
+                        <VictoryOverlay
+                            challenge={overlay}
+                            key={overlay.id}
+                            onClose={() => {
+                                setCelebrating(null);
+                                victory.close();
+                            }}
+                        />
+                    )}
+                </AnimatePresence>
+                {creating && (
+                    <NewChallengeModal
+                        onClose={() => setCreating(false)}
+                        tipos={tipos}
+                    />
+                )}
+            </MotionConfig>
+        </VisitLayout>
+    );
+}

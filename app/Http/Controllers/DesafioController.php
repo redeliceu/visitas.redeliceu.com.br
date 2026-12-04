@@ -1,0 +1,463 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Desafio;
+use App\Models\DesafioComentario;
+use App\Models\DesafioReacao;
+use App\Models\Matricula;
+use App\Models\Unidade;
+use App\Models\User;
+use App\Models\Vendedor;
+use App\Models\Visita;
+use App\Support\Desafios\ChallengeScoreboard;
+use App\Support\Desafios\MonthlyRanking;
+use App\Support\UnitAccess;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * Desafios entre unidades — "Missão Matrícula" (D-043). Regras de apuração no
+ * Regulamento, implementadas em ChallengeScoreboard.
+ *
+ * @phpstan-import-type Linha from ChallengeScoreboard
+ */
+class DesafioController extends Controller
+{
+    public const TITULOS = [
+        Desafio::TIPO_CORRIDA => 'Corrida até a Lua',
+        Desafio::TIPO_MAIS_MATRICULAS => 'Mais matrículas',
+        Desafio::TIPO_MAIS_VISITAS => 'Mais visitas',
+        Desafio::TIPO_MELHOR_VENDEDOR => 'Melhor vendedor',
+    ];
+
+    public function __construct(
+        private readonly UnitAccess $unitAccess,
+        private readonly ChallengeScoreboard $scoreboard,
+    ) {}
+
+    public function index(Request $request, MonthlyRanking $ranking): Response
+    {
+        $user = $this->user($request);
+        $now = CarbonImmutable::now();
+
+        $open = Desafio::query()
+            ->whereNull('congelado_em')
+            ->whereNull('cancelado_em')
+            ->orderBy('inicio')
+            ->get();
+        $closed = Desafio::query()
+            ->whereNotNull('congelado_em')
+            ->whereNull('cancelado_em')
+            ->latest('congelado_em')
+            ->limit(6)
+            ->get();
+
+        $unitNames = Unidade::query()->pluck('nome', 'id');
+        $feed = collect();
+        $challenges = $open->map(function (Desafio $desafio) use ($now, $unitNames, &$feed): array {
+            $placar = $this->placar($desafio);
+            if (! $desafio->porVendedor() && $desafio->status($now) === Desafio::STATUS_ATIVO) {
+                foreach ($placar['rows'] as $row) {
+                    foreach ($row['registros'] as $registro) {
+                        $feed->push([
+                            'key' => $desafio->id.'-'.$registro['id'],
+                            'unidade' => $unitNames->get($row['unidade_id']) ?? $row['rotulo'],
+                            'unidade_id' => $row['unidade_id'],
+                            'texto' => $desafio->contaVisitas() ? 'registrou uma visita' : 'fez uma matrícula',
+                            'desafio' => $desafio->titulo,
+                            'em' => $registro['em'],
+                        ]);
+                    }
+                }
+            }
+
+            return $this->summary($desafio, $placar, $now);
+        })->values();
+
+        $finished = $closed->map(fn (Desafio $desafio): array => $this->summary($desafio, $this->placar($desafio), $now))->values();
+
+        return Inertia::render('desafios/index', [
+            ...$this->layoutProps($user),
+            'challenges' => $challenges,
+            'crew' => $this->weeklyCrew($now),
+            'crewCounts' => Vendedor::query()
+                ->where('ativo', true)
+                ->selectRaw('unidade_id, count(*) as total')
+                ->groupBy('unidade_id')
+                ->pluck('total', 'unidade_id')
+                ->map(fn ($total): int => (int) $total)
+                ->all(),
+            'reactions' => $this->reactionsFor($open->modelKeys(), $user),
+            'finished' => $finished,
+            'ranking' => $ranking->build($now),
+            'month' => ucfirst($now->settings(['locale' => 'pt_BR'])->translatedFormat('F')),
+            'feed' => $feed->unique('key')->sortByDesc('em')->take(8)->values(),
+            'reactionTotals' => $this->reactionTotals($open->concat($closed)->modelKeys()),
+            'canManage' => $user->isMaster(),
+            'tipos' => self::TITULOS,
+        ]);
+    }
+
+    public function show(Request $request, Desafio $desafio): Response
+    {
+        $user = $this->user($request);
+        $now = now();
+        $placar = $this->placar($desafio);
+        $unitNames = Unidade::query()->pluck('nome', 'id');
+
+        $lances = collect($placar['rows'])
+            ->flatMap(fn (array $row) => collect($row['registros'])->map(fn (array $registro): array => [
+                'key' => $row['key'].'-'.$registro['id'],
+                'rotulo' => $desafio->porVendedor() ? $row['rotulo'] : ($unitNames->get($row['unidade_id']) ?? $row['rotulo']),
+                'unidade_id' => $row['unidade_id'],
+                'em' => $registro['em'],
+            ]))
+            ->sortByDesc('em')
+            ->take(15)
+            ->values();
+
+        return Inertia::render('desafios/show', [
+            ...$this->layoutProps($user),
+            'challenge' => $this->summary($desafio, $placar, $now),
+            'lances' => $lances,
+            'comments' => $desafio->comentarios()
+                ->with('user:id,name')
+                ->limit(50)
+                ->get()
+                ->map(fn (DesafioComentario $comment): array => [
+                    'id' => $comment->id,
+                    'texto' => $comment->texto,
+                    'autor' => $comment->user->name ?? 'Usuário',
+                    'em' => $comment->created_at?->toIso8601String(),
+                    'pode_remover' => $user->isMaster() || $comment->user_id === $user->id,
+                ]),
+            'reactions' => $this->reactionsFor([$desafio->id], $user)[$desafio->id],
+            'audit' => $user->isMaster() ? $this->audit($desafio, $placar) : null,
+            'canManage' => $user->isMaster(),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $user = $this->user($request);
+        $data = $request->validate([
+            'tipo' => ['required', Rule::in(Desafio::TIPOS)],
+            'titulo' => ['nullable', 'string', 'max:120'],
+            'alvo' => [Rule::requiredIf($request->input('tipo') === Desafio::TIPO_CORRIDA), 'nullable', 'integer', 'min:1', 'max:500'],
+            'inicio' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'fim' => ['required', 'date_format:Y-m-d', 'after_or_equal:inicio'],
+            'pontos' => ['required', 'integer', Rule::in(array_keys(Desafio::TABELA_PONTOS))],
+            'premio' => ['nullable', 'string', 'max:160'],
+        ], [
+            'inicio.after_or_equal' => 'O desafio não pode começar no passado.',
+            'fim.after_or_equal' => 'O fim precisa ser igual ou depois do início.',
+            'alvo.required' => 'Informe quantas matrículas a corrida exige.',
+        ]);
+
+        $unitIds = Unidade::query()->where('ativo', true)->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        if ($unitIds === []) {
+            return back()->withErrors(['tipo' => 'Não há unidades ativas para participar.']);
+        }
+
+        // Começa na hora da criação quando o início é hoje: nada anterior conta.
+        $inicio = Carbon::parse($data['inicio'])->startOfDay();
+        if ($inicio->lessThan(now())) {
+            $inicio = now()->startOfMinute();
+        }
+
+        $tipo = (string) $data['tipo'];
+        $alvo = $tipo === Desafio::TIPO_CORRIDA ? (int) $data['alvo'] : null;
+        $titulo = trim((string) ($data['titulo'] ?? ''));
+        if ($titulo === '') {
+            $titulo = $alvo === 1 ? 'Primeira matrícula' : self::TITULOS[$tipo].($alvo ? " ({$alvo} matrículas)" : '');
+        }
+
+        $desafio = Desafio::query()->create([
+            'titulo' => $titulo,
+            'tipo' => $tipo,
+            'alvo' => $alvo,
+            'inicio' => $inicio,
+            'fim' => Carbon::parse($data['fim'])->endOfDay(),
+            'pontos' => (int) $data['pontos'],
+            'premio' => $data['premio'] ?? null,
+            'unidade_ids' => $unitIds,
+            'criado_por' => $user->id,
+        ]);
+
+        return redirect()->route('desafios.show', $desafio)->with('success', 'Desafio lançado! Contagem regressiva iniciada.');
+    }
+
+    public function cancel(Desafio $desafio): RedirectResponse
+    {
+        if ($desafio->congelado_em !== null || $desafio->cancelado_em !== null) {
+            return back()->withErrors(['desafio' => 'Este desafio já foi encerrado e não pode ser cancelado.']);
+        }
+
+        $desafio->forceFill(['cancelado_em' => now()])->save();
+
+        return redirect()->route('desafios.index')->with('success', 'Desafio cancelado; nenhum ponto será distribuído.');
+    }
+
+    public function comment(Request $request, Desafio $desafio): RedirectResponse
+    {
+        $user = $this->user($request);
+        $data = $request->validate(['texto' => ['required', 'string', 'max:500']]);
+
+        DesafioComentario::query()->create([
+            'desafio_id' => $desafio->id,
+            'user_id' => $user->id,
+            'texto' => trim($data['texto']),
+        ]);
+
+        return back();
+    }
+
+    public function destroyComment(Request $request, DesafioComentario $comentario): RedirectResponse
+    {
+        $user = $this->user($request);
+        abort_unless($user->isMaster() || $comentario->user_id === $user->id, 403);
+        $comentario->delete();
+
+        return back();
+    }
+
+    public function react(Request $request, Desafio $desafio): RedirectResponse
+    {
+        $user = $this->user($request);
+        $data = $request->validate(['tipo' => ['required', Rule::in(DesafioReacao::TIPOS)]]);
+        $existing = DesafioReacao::query()
+            ->where('desafio_id', $desafio->id)
+            ->where('user_id', $user->id)
+            ->where('tipo', $data['tipo'])
+            ->first();
+
+        if ($existing) {
+            $existing->delete();
+        } else {
+            DesafioReacao::query()->create([
+                'desafio_id' => $desafio->id,
+                'user_id' => $user->id,
+                'tipo' => $data['tipo'],
+            ]);
+        }
+
+        return back();
+    }
+
+    /**
+     * Placar oficial quando congelado; senão, apura (R-43) e devolve o provisório.
+     *
+     * @return array{rows: list<Linha>, terminou_em: CarbonImmutable|null, descartes: array<string, int>, sem_vendedor: int, oficial: bool}
+     */
+    private function placar(Desafio $desafio): array
+    {
+        if ($desafio->cancelado_em === null && $desafio->congelado_em === null) {
+            $this->scoreboard->apurar($desafio);
+        }
+
+        if ($desafio->congelado_em !== null) {
+            return [
+                'rows' => $this->scoreboard->frozenRows($desafio),
+                'terminou_em' => $desafio->terminou_em ? CarbonImmutable::instance($desafio->terminou_em) : null,
+                'descartes' => [],
+                'sem_vendedor' => 0,
+                'oficial' => true,
+            ];
+        }
+
+        return [...$this->scoreboard->compute($desafio), 'oficial' => false];
+    }
+
+    /**
+     * @param  array{rows: list<Linha>, terminou_em: CarbonImmutable|null, oficial: bool}  $placar
+     * @return array<string, mixed>
+     */
+    private function summary(Desafio $desafio, array $placar, CarbonInterface $now): array
+    {
+        $status = $desafio->status($now);
+        $terminou = $placar['terminou_em'];
+
+        return [
+            'id' => $desafio->id,
+            'titulo' => $desafio->titulo,
+            'tipo' => $desafio->tipo,
+            'alvo' => $desafio->alvo,
+            'pontos' => $desafio->pontos,
+            'premio' => $desafio->premio,
+            'inicio' => $desafio->inicio->toIso8601String(),
+            'fim' => $desafio->fim->toIso8601String(),
+            'status' => $status,
+            'oficial' => $placar['oficial'],
+            'congelado_em' => $desafio->congelado_em?->toIso8601String(),
+            'terminou_em' => $terminou?->toIso8601String(),
+            'resultado_oficial_em' => $terminou?->addHours(Desafio::JANELA_CONFERENCIA_HORAS)->toIso8601String(),
+            'unidade' => $desafio->contaVisitas() ? 'visitas' : 'matrículas',
+            'rows' => collect($placar['rows'])->map(fn (array $row): array => [
+                'key' => $row['key'],
+                'unidade_id' => $row['unidade_id'],
+                'rotulo' => $row['rotulo'],
+                'valor' => $row['valor'],
+                'posicao' => $row['posicao'],
+                'pontos' => $row['pontos'],
+                'progresso' => $row['progresso'],
+                'chegou' => $row['chegou'],
+                'alcancado_em' => $row['alcancado_em']?->toIso8601String(),
+            ])->values(),
+        ];
+    }
+
+    /**
+     * Lista do que contou e do que foi descartado, só para o master (R-61).
+     *
+     * @param  array{rows: list<Linha>, descartes: array<string, int>, sem_vendedor: int}  $placar
+     * @return array<string, mixed>
+     */
+    private function audit(Desafio $desafio, array $placar): array
+    {
+        $ids = collect($placar['rows'])->flatMap(fn (array $row) => collect($row['registros'])->pluck('id'))->all();
+        $sellerIds = collect($placar['rows'])->flatMap(fn (array $row) => collect($row['registros'])->pluck('vendedor_id'))->filter()->unique()->all();
+        $sellers = Vendedor::query()->whereIn('id', $sellerIds)->pluck('nome', 'id');
+
+        /** @var Collection<int, string|null> $alunos */
+        $alunos = $desafio->contaVisitas()
+            ? Visita::query()->whereIn('id', $ids)->pluck('aluno', 'id')
+            : Matricula::query()->whereIn('id', $ids)->with(['lead:id,aluno', 'visita:id,aluno'])->get()
+                ->mapWithKeys(fn (Matricula $m): array => [$m->id => $m->visita->aluno ?? $m->lead?->aluno]);
+
+        return [
+            'rows' => collect($placar['rows'])->map(fn (array $row): array => [
+                'key' => $row['key'],
+                'rotulo' => $row['rotulo'],
+                'registros' => collect($row['registros'])->map(fn (array $registro): array => [
+                    'id' => $registro['id'],
+                    'em' => $registro['em'],
+                    'aluno' => $alunos->get($registro['id']) ?: 'Sem nome',
+                    'vendedor' => $registro['vendedor_id'] ? ($sellers->get($registro['vendedor_id']) ?? 'Vendedor') : 'Sem vendedor',
+                ])->values(),
+            ])->values(),
+            'descartes' => $placar['descartes'],
+            'sem_vendedor' => $placar['sem_vendedor'],
+        ];
+    }
+
+    /**
+     * Reações por tipo de cada desafio, com a marca do que o usuário já reagiu.
+     *
+     * @param  array<int, int>  $ids
+     * @return array<int, list<array{tipo: string, total: int, minha: bool}>>
+     */
+    private function reactionsFor(array $ids, User $user): array
+    {
+        $all = DesafioReacao::query()->whereIn('desafio_id', $ids)->get(['desafio_id', 'user_id', 'tipo']);
+        $result = [];
+
+        foreach ($ids as $id) {
+            $mine = $all->where('desafio_id', $id);
+            $result[$id] = array_map(fn (string $tipo): array => [
+                'tipo' => $tipo,
+                'total' => $mine->where('tipo', $tipo)->count(),
+                'minha' => $mine->where('tipo', $tipo)->where('user_id', $user->id)->isNotEmpty(),
+            ], DesafioReacao::TIPOS);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Vendedores com mais matrículas na semana (segunda até agora) e a sequência
+     * de dias seguidos com matrícula (domingo não quebra a sequência).
+     *
+     * @return list<array{vendedor_id: int, nome: string, unidade: string, matriculas: int, sequencia: int}>
+     */
+    private function weeklyCrew(CarbonImmutable $now): array
+    {
+        $unitIds = array_values(Unidade::query()->where('ativo', true)->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all());
+        if ($unitIds === []) {
+            return [];
+        }
+
+        $weekStart = $now->startOfWeek(CarbonInterface::MONDAY);
+        $records = $this->scoreboard
+            ->enrollments($unitIds, $now->subDays(45)->startOfDay(), $now)
+            ->filter(fn (array $record): bool => $record['vendedor_id'] !== null);
+
+        $week = $records->filter(fn (array $record): bool => $record['em'] >= $weekStart->toIso8601String());
+        $ranking = $week->countBy(fn (array $record): int => (int) $record['vendedor_id'])->sortDesc()->take(4);
+        $sellers = Vendedor::query()->with('unidade:id,nome')->findMany($ranking->keys()->all())->keyBy('id');
+
+        $crew = [];
+        foreach ($ranking as $sellerId => $total) {
+            $days = $records
+                ->filter(fn (array $record): bool => $record['vendedor_id'] === $sellerId)
+                ->map(fn (array $record): string => CarbonImmutable::parse($record['em'])->setTimezone($now->getTimezone())->toDateString())
+                ->unique()
+                ->flip();
+
+            $streak = 0;
+            $day = $days->has($now->toDateString()) ? $now : $now->subDay();
+            while (true) {
+                if ($day->isSunday()) {
+                    $day = $day->subDay();
+
+                    continue;
+                }
+                if (! $days->has($day->toDateString())) {
+                    break;
+                }
+                $streak++;
+                $day = $day->subDay();
+            }
+
+            $seller = $sellers->get($sellerId);
+            $crew[] = [
+                'vendedor_id' => $sellerId,
+                'nome' => $seller->nome ?? 'Vendedor',
+                'unidade' => $seller?->unidade->nome ?? '',
+                'matriculas' => $total,
+                'sequencia' => $streak,
+            ];
+        }
+
+        return $crew;
+    }
+
+    /**
+     * @param  array<int, int>  $ids
+     * @return array<int, int>
+     */
+    private function reactionTotals(array $ids): array
+    {
+        return DesafioReacao::query()
+            ->whereIn('desafio_id', $ids)
+            ->selectRaw('desafio_id, count(*) as total')
+            ->groupBy('desafio_id')
+            ->pluck('total', 'desafio_id')
+            ->map(fn ($total): int => (int) $total)
+            ->all();
+    }
+
+    /** @return array{units: Collection<int, array{id: int, nome: string}>, selectedUnitId: null} */
+    private function layoutProps(User $user): array
+    {
+        return [
+            'units' => $this->unitAccess->availableUnits($user)->map(fn (Unidade $unit): array => ['id' => $unit->id, 'nome' => $unit->nome])->values(),
+            'selectedUnitId' => null,
+        ];
+    }
+
+    private function user(Request $request): User
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User, 401);
+
+        return $user;
+    }
+}

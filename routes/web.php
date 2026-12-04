@@ -9,6 +9,7 @@ use App\Http\Controllers\AgendamentoController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\CampanhaController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DesafioController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\LeadFollowUpController;
 use App\Http\Controllers\RelatorioController;
@@ -58,6 +59,15 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/turmas/{turma}', [TurmaController::class, 'show'])->name('turmas.show');
     Route::get('/vendedores', [VendedorController::class, 'index'])->name('vendedores.index');
     Route::get('/painel-vendas', [VendedorController::class, 'sales'])->name('painel-vendas');
+    Route::get('/desafios', [DesafioController::class, 'index'])->name('desafios.index');
+    Route::get('/desafios/{desafio}', [DesafioController::class, 'show'])->whereNumber('desafio')->name('desafios.show');
+    Route::post('/desafios/{desafio}/comentarios', [DesafioController::class, 'comment'])
+        ->middleware('throttle:20,1')
+        ->name('desafios.comentarios.store');
+    Route::delete('/desafios/comentarios/{comentario}', [DesafioController::class, 'destroyComment'])->name('desafios.comentarios.destroy');
+    Route::post('/desafios/{desafio}/reacoes', [DesafioController::class, 'react'])
+        ->middleware('throttle:60,1')
+        ->name('desafios.reacoes.store');
 
     Route::middleware('role:master,gestor')->group(function () {
         Route::post('/turmas', [TurmaController::class, 'store'])->name('turmas.store');
@@ -68,6 +78,10 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/campanhas', [CampanhaController::class, 'store'])->name('campanhas.store');
         Route::put('/campanhas/{campanha}', [CampanhaController::class, 'update'])->name('campanhas.update');
         Route::post('/campanhas/{campanha}/metas', [CampanhaController::class, 'storeSellerGoal'])->name('campanhas.metas.store');
+    });
+    Route::middleware('role:master')->group(function () {
+        Route::post('/desafios', [DesafioController::class, 'store'])->name('desafios.store');
+        Route::post('/desafios/{desafio}/cancelar', [DesafioController::class, 'cancel'])->name('desafios.cancel');
     });
     Route::middleware('role:master')->prefix('admin')->name('admin.')->group(function () {
         Route::get('/legacy-import', [LegacyLeadImportController::class, 'index'])->name('legacy-import.index');
