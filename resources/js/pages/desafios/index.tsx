@@ -94,6 +94,7 @@ type Goal = {
     semanal: number | null;
     mensal: number | null;
     geral: number | null;
+    geral_inicio: string | null;
     geral_fim: string | null;
 };
 type NewChallenge = {
@@ -107,7 +108,16 @@ type NewChallenge = {
     premio: string;
     referencia: Periodo;
     metas: Record<string, string>;
+    metrica: Metrica;
+    retroativo: boolean;
 };
+type Metrica = 'matriculas' | 'visitas';
+
+/** O que a missão individual avalia; as metas cadastradas valem só para matrículas. */
+const metricas: Array<[Metrica, string, string]> = [
+    ['matriculas', 'Matrículas', 'matrículas'],
+    ['visitas', 'Visitas', 'visitas'],
+];
 
 const tipoHints: Record<string, string> = {
     corrida:
@@ -125,30 +135,47 @@ function isoDate(date: Date): string {
     return `${date.getFullYear()}-${month}-${day}`;
 }
 
+/**
+ * Datas do período. Sem retroativo começa hoje (conta a partir do lançamento);
+ * com retroativo começa no início do período: segunda, dia 1º ou início da campanha.
+ */
 function periodDates(
     periodo: Periodo,
     goals: Goal[] = [],
+    retroativo = false,
 ): { inicio: string; fim: string } {
     const today = new Date();
+    const start = new Date(today);
     const end = new Date(today);
     if (periodo === 'semana') {
         end.setDate(today.getDate() + ((6 - today.getDay() + 7) % 7));
+        start.setDate(today.getDate() - ((today.getDay() + 6) % 7));
     }
     if (periodo === 'mes') {
         end.setMonth(today.getMonth() + 1, 0);
+        start.setDate(1);
     }
     if (periodo === 'campanha') {
-        const ends = goals
-            .map((goal) => goal.geral_fim)
-            .filter((fim): fim is string => Boolean(fim))
-            .sort();
-        if (ends.length > 0) {
-            return { inicio: isoDate(today), fim: ends[ends.length - 1] };
-        }
+        const pick = (field: 'geral_inicio' | 'geral_fim') =>
+            goals
+                .map((goal) => goal[field])
+                .filter((value): value is string => Boolean(value))
+                .sort();
+        const starts = pick('geral_inicio');
+        const ends = pick('geral_fim');
         end.setMonth(today.getMonth() + 1, 0);
+        start.setDate(1);
+
+        return {
+            inicio: retroativo ? (starts[0] ?? isoDate(start)) : isoDate(today),
+            fim: ends[ends.length - 1] ?? isoDate(end),
+        };
     }
 
-    return { inicio: isoDate(today), fim: isoDate(end) };
+    return {
+        inicio: isoDate(retroativo ? start : today),
+        fim: isoDate(end),
+    };
 }
 
 /** Meta de cada escola conforme a base escolhida (semanal, mensal ou campanha). */
@@ -206,7 +233,12 @@ function NewChallengeModal({
         premio: '',
         referencia: 'semana',
         metas: goalsFor('semana', goals),
+        metrica: 'matriculas',
+        retroativo: false,
     });
+    const metricaNome =
+        metricas.find(([value]) => value === form.data.metrica)?.[2] ??
+        'matrículas';
     const individual = form.data.modo === 'individual';
     const participants = Object.values(form.data.metas).filter(
         (meta) => Number(meta) > 0,
@@ -217,10 +249,37 @@ function NewChallengeModal({
         form.setData((data) => ({
             ...data,
             referencia: next,
-            ...(next !== 'datas' ? periodDates(next, goals) : {}),
-            ...(data.modo === 'individual' && next !== 'datas'
+            ...(next !== 'datas'
+                ? periodDates(next, goals, data.retroativo)
+                : {}),
+            ...(data.modo === 'individual' &&
+            data.metrica === 'matriculas' &&
+            next !== 'datas'
                 ? { metas: goalsFor(next, goals) }
                 : {}),
+        }));
+    }
+
+    function toggleRetroactive(retroativo: boolean) {
+        form.clearErrors('inicio', 'fim');
+        form.setData((data) => ({
+            ...data,
+            retroativo,
+            ...(periodo !== 'datas'
+                ? periodDates(periodo, goals, retroativo)
+                : {}),
+        }));
+    }
+
+    function chooseMetric(metrica: Metrica) {
+        form.clearErrors('metas');
+        form.setData((data) => ({
+            ...data,
+            metrica,
+            metas:
+                metrica === 'matriculas'
+                    ? goalsFor(periodo, goals)
+                    : goalsFor('datas', goals),
         }));
     }
 
@@ -234,21 +293,9 @@ function NewChallengeModal({
             alvo: '1',
             titulo: '',
             referencia: 'semana',
-            ...periodDates('semana'),
+            ...periodDates('semana', goals, data.retroativo),
             metas: goalsFor('semana', goals),
-        }));
-    }
-
-    function nextEnrollmentPreset() {
-        setPeriodo('hoje');
-        form.setData((data) => ({
-            ...data,
-            tipo: 'corrida',
-            alvo: '1',
-            pontos: '1',
-            referencia: 'hoje',
-            titulo: 'Quem faz a próxima matrícula?',
-            ...periodDates('hoje'),
+            metrica: 'matriculas',
         }));
     }
 
@@ -257,15 +304,16 @@ function NewChallengeModal({
         form.transform((data) => ({
             ...data,
             metas: data.modo === 'individual' ? data.metas : undefined,
+            metrica: data.modo === 'individual' ? data.metrica : undefined,
         }));
         form.post('/desafios', { onSuccess: onClose });
     }
 
     const periods: Array<[Periodo, string]> = individual
         ? [
-              ['semana', 'Meta semanal'],
-              ['mes', 'Meta mensal'],
-              ['campanha', 'Meta geral (campanha)'],
+              ['semana', 'Esta semana'],
+              ['mes', 'Este mês'],
+              ['campanha', 'Campanha'],
               ['datas', 'Escolher datas'],
           ]
         : [
@@ -275,95 +323,131 @@ function NewChallengeModal({
               ['datas', 'Escolher datas'],
           ];
 
+    const shortDate = (value: string) =>
+        value.split('-').reverse().slice(0, 2).join('/');
+    const pointsHint: Record<string, string> = {
+        '1': 'só o 1º lugar',
+        '3': '1º 3 · 2º 2 · 3º 1',
+        '5': '1º 5 · 2º 3 · 3º 1',
+    };
+
     return (
         <RecordModal
-            className="mm-modal"
+            className="mm-modal mm-new-mission"
             onClose={onClose}
             onSubmit={submit}
             processing={form.processing}
-            submitLabel="Lançar desafio"
+            submitLabel="Lançar missão"
             title="Nova missão"
         >
-            <div className="mm-field-group">
-                <span className="mm-field-label">Formato</span>
-                <div className="mm-mode-picker" role="radiogroup">
-                    <button
-                        aria-checked={individual}
-                        className={individual ? 'active' : ''}
-                        onClick={() => chooseMode('individual')}
-                        role="radio"
-                        type="button"
-                    >
-                        <Target size={18} />
+            <div className="mm-mode-picker" role="radiogroup">
+                <button
+                    aria-checked={individual}
+                    className={individual ? 'active' : ''}
+                    onClick={() => chooseMode('individual')}
+                    role="radio"
+                    type="button"
+                >
+                    <Target size={18} />
+                    <span>
                         <strong>Individual</strong>
-                        <span>Cada escola contra a própria meta</span>
-                    </button>
-                    <button
-                        aria-checked={!individual}
-                        className={!individual ? 'active' : ''}
-                        onClick={() => chooseMode('geral')}
-                        role="radio"
-                        type="button"
-                    >
-                        <Users size={18} />
+                        <small>Cada escola contra a própria meta</small>
+                    </span>
+                </button>
+                <button
+                    aria-checked={!individual}
+                    className={!individual ? 'active' : ''}
+                    onClick={() => chooseMode('geral')}
+                    role="radio"
+                    type="button"
+                >
+                    <Users size={18} />
+                    <span>
                         <strong>Geral</strong>
-                        <span>Todas as escolas disputam entre si</span>
-                    </button>
-                </div>
+                        <small>Escolas disputam entre si</small>
+                    </span>
+                </button>
             </div>
 
-            {!individual && (
-                <>
-                    <button
-                        className="mm-preset"
-                        onClick={nextEnrollmentPreset}
-                        type="button"
-                    >
-                        <Zap size={16} /> Quem faz a próxima matrícula?
-                        <small>corrida até 1 · hoje · 1 pt</small>
-                    </button>
-                    <Field error={form.errors.tipo} label="Tipo de desafio">
-                        <select
-                            value={form.data.tipo}
-                            onChange={(event) =>
-                                form.setData('tipo', event.target.value)
-                            }
-                        >
-                            {Object.entries(tipos)
-                                .filter(([value]) => value !== 'meta_unidade')
-                                .map(([value, label]) => (
-                                    <option key={value} value={value}>
-                                        {label}
-                                    </option>
-                                ))}
-                        </select>
+            <section className="mm-sec">
+                <h3 className="mm-sec-title">
+                    {individual ? 'O que conta' : 'Tipo de disputa'}
+                </h3>
+                {individual ? (
+                    <div className="mm-segmented" role="radiogroup">
+                        {metricas.map(([value, label]) => (
+                            <button
+                                aria-checked={form.data.metrica === value}
+                                className={
+                                    form.data.metrica === value ? 'active' : ''
+                                }
+                                key={value}
+                                onClick={() => chooseMetric(value)}
+                                role="radio"
+                                type="button"
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                ) : (
+                    <>
+                        <div className="mm-inline">
+                            <select
+                                aria-label="Tipo de disputa"
+                                value={form.data.tipo}
+                                onChange={(event) =>
+                                    form.setData('tipo', event.target.value)
+                                }
+                            >
+                                {Object.entries(tipos)
+                                    .filter(
+                                        ([value]) => value !== 'meta_unidade',
+                                    )
+                                    .map(([value, label]) => (
+                                        <option key={value} value={value}>
+                                            {label}
+                                        </option>
+                                    ))}
+                            </select>
+                            {form.data.tipo === 'corrida' && (
+                                <label className="mm-inline-field">
+                                    até
+                                    <input
+                                        aria-label="Meta de matrículas da corrida"
+                                        min={1}
+                                        max={500}
+                                        type="number"
+                                        value={form.data.alvo}
+                                        onChange={(event) =>
+                                            form.setData(
+                                                'alvo',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+                                    matrículas
+                                </label>
+                            )}
+                        </div>
                         <small className="mm-hint">
                             {tipoHints[form.data.tipo]}
                         </small>
-                    </Field>
-                    {form.data.tipo === 'corrida' && (
-                        <Field
-                            error={form.errors.alvo}
-                            label="Meta de matrículas"
-                        >
-                            <input
-                                min={1}
-                                max={500}
-                                type="number"
-                                value={form.data.alvo}
-                                onChange={(event) =>
-                                    form.setData('alvo', event.target.value)
-                                }
-                            />
-                        </Field>
-                    )}
-                </>
-            )}
+                    </>
+                )}
+                {(form.errors.tipo ??
+                    form.errors.alvo ??
+                    form.errors.metrica) && (
+                    <span className="field-error">
+                        {form.errors.tipo ??
+                            form.errors.alvo ??
+                            form.errors.metrica}
+                    </span>
+                )}
+            </section>
 
-            <div className="mm-field-group">
-                <span className="mm-field-label">
-                    {individual ? 'Meta e período' : 'Período'}
-                </span>
+            <section className="mm-sec">
+                <h3 className="mm-sec-title">Período</h3>
                 <div className="mm-segmented" role="radiogroup">
                     {periods.map(([value, label]) => (
                         <button
@@ -378,9 +462,10 @@ function NewChallengeModal({
                         </button>
                     ))}
                 </div>
-                {periodo === 'datas' ? (
+                {periodo === 'datas' && (
                     <div className="mm-two">
-                        <Field error={form.errors.inicio} label="Início">
+                        <label>
+                            Início
                             <input
                                 type="date"
                                 value={form.data.inicio}
@@ -388,8 +473,9 @@ function NewChallengeModal({
                                     form.setData('inicio', event.target.value)
                                 }
                             />
-                        </Field>
-                        <Field error={form.errors.fim} label="Fim">
+                        </label>
+                        <label>
+                            Fim
                             <input
                                 type="date"
                                 value={form.data.fim}
@@ -397,30 +483,47 @@ function NewChallengeModal({
                                     form.setData('fim', event.target.value)
                                 }
                             />
-                        </Field>
+                        </label>
                     </div>
-                ) : (
-                    <small className="mm-hint">
-                        <CalendarDays size={13} /> De{' '}
-                        {form.data.inicio.split('-').reverse().join('/')} até{' '}
-                        {form.data.fim.split('-').reverse().join('/')}.
-                        Começando hoje, só conta o que acontecer depois de
-                        lançar.
-                    </small>
                 )}
-                {(form.errors.inicio || form.errors.fim) &&
-                    periodo !== 'datas' && (
-                        <span className="field-error">
-                            {form.errors.inicio ?? form.errors.fim}
-                        </span>
-                    )}
-            </div>
+                <div className="mm-period-line">
+                    <span className="mm-hint">
+                        <CalendarDays size={13} /> {shortDate(form.data.inicio)}{' '}
+                        a {shortDate(form.data.fim)}
+                        {form.data.retroativo
+                            ? ' · conta desde 00:00 do início'
+                            : ' · conta a partir do lançamento'}
+                    </span>
+                    <label className="mm-check">
+                        <input
+                            checked={form.data.retroativo}
+                            onChange={(event) =>
+                                toggleRetroactive(event.target.checked)
+                            }
+                            type="checkbox"
+                        />
+                        Contar retroativo
+                    </label>
+                </div>
+                {(form.errors.inicio || form.errors.fim) && (
+                    <span className="field-error">
+                        {form.errors.inicio ?? form.errors.fim}
+                    </span>
+                )}
+            </section>
 
             {individual && (
-                <div className="mm-field-group">
-                    <span className="mm-field-label">
-                        Meta de matrículas de cada escola
-                    </span>
+                <section className="mm-sec">
+                    <div className="mm-sec-head">
+                        <h3 className="mm-sec-title">Meta de {metricaNome}</h3>
+                        <button
+                            className="mm-link"
+                            onClick={onEditGoals}
+                            type="button"
+                        >
+                            <Target size={13} /> Editar metas
+                        </button>
+                    </div>
                     {goals.length === 0 ? (
                         <small className="mm-hint">
                             Não há escolas ativas.
@@ -429,7 +532,7 @@ function NewChallengeModal({
                         <ul className="mm-goal-list">
                             {goals.map((goal) => (
                                 <li key={goal.unidade_id}>
-                                    <span>{goal.nome}</span>
+                                    <span title={goal.nome}>{goal.nome}</span>
                                     <input
                                         aria-label={`Meta de ${goal.nome}`}
                                         min={0}
@@ -454,78 +557,64 @@ function NewChallengeModal({
                         </ul>
                     )}
                     <small className="mm-hint">
-                        Preenchida com as metas cadastradas; ajuste se precisar.
-                        Em branco, a escola fica fora desta missão.{' '}
-                        {participants} de {goals.length} participam.
+                        {participants} de {goals.length} escolas participam · em
+                        branco fica fora
                     </small>
-                    <button
-                        className="mm-link"
-                        onClick={onEditGoals}
-                        type="button"
-                    >
-                        <Target size={13} /> Editar metas das escolas
-                    </button>
                     {form.errors.metas && (
                         <span className="field-error">{form.errors.metas}</span>
                     )}
-                </div>
+                </section>
             )}
 
-            <div className="mm-field-group">
-                <span className="mm-field-label">Vale quantos pontos?</span>
-                <div className="mm-segmented" role="radiogroup">
-                    {[
-                        ['1', '1 pt · rápido'],
-                        ['3', '3 pts · semana'],
-                        ['5', '5 pts · mês'],
-                    ].map(([value, label]) => (
-                        <button
-                            aria-checked={form.data.pontos === value}
-                            className={
-                                form.data.pontos === value ? 'active' : ''
-                            }
-                            key={value}
-                            onClick={() => form.setData('pontos', value)}
-                            role="radio"
-                            type="button"
-                        >
-                            {label}
-                        </button>
-                    ))}
+            <section className="mm-sec">
+                <h3 className="mm-sec-title">Pontos</h3>
+                <div className="mm-points">
+                    <div className="mm-segmented" role="radiogroup">
+                        {['1', '3', '5'].map((value) => (
+                            <button
+                                aria-checked={form.data.pontos === value}
+                                className={
+                                    form.data.pontos === value ? 'active' : ''
+                                }
+                                key={value}
+                                onClick={() => form.setData('pontos', value)}
+                                role="radio"
+                                type="button"
+                            >
+                                {value} {value === '1' ? 'pt' : 'pts'}
+                            </button>
+                        ))}
+                    </div>
+                    <small className="mm-hint">
+                        {individual
+                            ? 'para cada escola que bater a meta'
+                            : pointsHint[form.data.pontos]}
+                    </small>
                 </div>
-                <small className="mm-hint">
-                    {individual
-                        ? `Cada escola que bater a própria meta leva ${form.data.pontos} ${form.data.pontos === '1' ? 'ponto' : 'pontos'}.`
-                        : '1 pt: só o 1º lugar. 3 pts: 3/2/1. 5 pts: 5/3/1.'}
-                </small>
-            </div>
-            <Field error={form.errors.titulo} label="Nome (opcional)">
-                <input
-                    maxLength={120}
-                    placeholder="Gerado automaticamente se ficar vazio"
-                    value={form.data.titulo}
-                    onChange={(event) =>
-                        form.setData('titulo', event.target.value)
-                    }
-                />
-            </Field>
-            <Field error={form.errors.premio} label="Prêmio (opcional)">
-                <input
-                    maxLength={160}
-                    placeholder="Ex.: café da manhã para a equipe"
-                    value={form.data.premio}
-                    onChange={(event) =>
-                        form.setData('premio', event.target.value)
-                    }
-                />
-            </Field>
-            <p className="mm-hint">
-                {individual
-                    ? 'Participam as escolas ativas com meta. '
-                    : 'Participam todas as unidades ativas. '}
-                Depois de lançado, as regras não mudam; o master só pode
-                cancelar.
-            </p>
+            </section>
+
+            <section className="mm-sec mm-two">
+                <Field error={form.errors.titulo} label="Nome (opcional)">
+                    <input
+                        maxLength={120}
+                        placeholder="Automático"
+                        value={form.data.titulo}
+                        onChange={(event) =>
+                            form.setData('titulo', event.target.value)
+                        }
+                    />
+                </Field>
+                <Field error={form.errors.premio} label="Prêmio (opcional)">
+                    <input
+                        maxLength={160}
+                        placeholder="Ex.: café da manhã"
+                        value={form.data.premio}
+                        onChange={(event) =>
+                            form.setData('premio', event.target.value)
+                        }
+                    />
+                </Field>
+            </section>
         </RecordModal>
     );
 }
@@ -1154,14 +1243,18 @@ export default function DesafiosIndex({
                                                     <strong>
                                                         {challenge.titulo}
                                                     </strong>
-                                                    <ModeChip
-                                                        modo={challenge.modo}
-                                                    />
-                                                    <StatusChip
-                                                        status={
-                                                            challenge.status
-                                                        }
-                                                    />
+                                                    <span className="mm-mission-tags">
+                                                        <ModeChip
+                                                            modo={
+                                                                challenge.modo
+                                                            }
+                                                        />
+                                                        <StatusChip
+                                                            status={
+                                                                challenge.status
+                                                            }
+                                                        />
+                                                    </span>
                                                 </div>
                                                 <span className="mm-mission-meta">
                                                     {formatDate(

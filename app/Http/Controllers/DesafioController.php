@@ -6,6 +6,7 @@ use App\Models\Campanha;
 use App\Models\Desafio;
 use App\Models\DesafioComentario;
 use App\Models\DesafioReacao;
+use App\Models\Lead;
 use App\Models\Matricula;
 use App\Models\Unidade;
 use App\Models\User;
@@ -40,6 +41,9 @@ class DesafioController extends Controller
         Desafio::TIPO_MELHOR_VENDEDOR => 'Melhor vendedor',
     ];
 
+    /** Quantos dias o início retroativo pode voltar (R-05). */
+    public const RETROATIVO_MAX_DIAS = 92;
+
     public function __construct(
         private readonly UnitAccess $unitAccess,
         private readonly ChallengeScoreboard $scoreboard,
@@ -70,7 +74,7 @@ class DesafioController extends Controller
                 foreach ($placar['rows'] as $row) {
                     foreach ($row['registros'] as $registro) {
                         $feed->push([
-                            'key' => $desafio->id.'-'.$registro['id'],
+                            'key' => $desafio->id.'-'.$registro['fonte'].'-'.$registro['id'],
                             'unidade' => $unitNames->get($row['unidade_id']) ?? $row['rotulo'],
                             'unidade_id' => $row['unidade_id'],
                             'texto' => $desafio->contaVisitas() ? 'registrou uma visita' : 'fez uma matrícula',
@@ -118,7 +122,7 @@ class DesafioController extends Controller
 
         $lances = collect($placar['rows'])
             ->flatMap(fn (array $row) => collect($row['registros'])->map(fn (array $registro): array => [
-                'key' => $row['key'].'-'.$registro['id'],
+                'key' => $row['key'].'-'.$registro['fonte'].'-'.$registro['id'],
                 'rotulo' => $desafio->porVendedor() ? $row['rotulo'] : ($unitNames->get($row['unidade_id']) ?? $row['rotulo']),
                 'unidade_id' => $row['unidade_id'],
                 'em' => $registro['em'],
@@ -152,20 +156,29 @@ class DesafioController extends Controller
     {
         $user = $this->user($request);
         $individual = $request->input('tipo') === Desafio::TIPO_META_UNIDADE;
+        // Retroativo (R-05): o início pode estar no passado e conta desde 00:00 daquele dia.
+        $retroativo = $request->boolean('retroativo');
         $data = $request->validate([
             'tipo' => ['required', Rule::in(Desafio::TIPOS)],
+            'retroativo' => ['nullable', 'boolean'],
             'titulo' => ['nullable', 'string', 'max:120'],
             'referencia' => ['nullable', Rule::in(['hoje', 'semana', 'mes', 'campanha', 'datas'])],
+            'metrica' => ['nullable', Rule::in(Desafio::METRICAS)],
             'metas' => [Rule::requiredIf($individual), 'nullable', 'array'],
             'metas.*' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'alvo' => [Rule::requiredIf($request->input('tipo') === Desafio::TIPO_CORRIDA), 'nullable', 'integer', 'min:1', 'max:500'],
-            'inicio' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
-            'fim' => ['required', 'date_format:Y-m-d', 'after_or_equal:inicio'],
+            'inicio' => $retroativo
+                ? ['required', 'date_format:Y-m-d', 'before_or_equal:today', 'after_or_equal:'.now()->subDays(self::RETROATIVO_MAX_DIAS)->toDateString()]
+                : ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'fim' => ['required', 'date_format:Y-m-d', 'after_or_equal:inicio', 'after_or_equal:today'],
             'pontos' => ['required', 'integer', Rule::in(array_keys(Desafio::TABELA_PONTOS))],
             'premio' => ['nullable', 'string', 'max:160'],
         ], [
-            'inicio.after_or_equal' => 'O desafio não pode começar no passado.',
-            'fim.after_or_equal' => 'O fim precisa ser igual ou depois do início.',
+            'inicio.after_or_equal' => $retroativo
+                ? 'O início retroativo pode voltar no máximo '.self::RETROATIVO_MAX_DIAS.' dias.'
+                : 'O desafio não pode começar no passado. Marque "Contar retroativo" para incluir dias anteriores.',
+            'inicio.before_or_equal' => 'Com "Contar retroativo", o início precisa ser hoje ou antes.',
+            'fim.after_or_equal' => 'O fim precisa ser hoje ou depois, e igual ou depois do início.',
             'alvo.required' => 'Informe quantas matrículas a corrida exige.',
             'metas.required' => 'Informe a meta de pelo menos uma escola.',
             'metas.*.integer' => 'A meta precisa ser um número inteiro.',
@@ -192,23 +205,24 @@ class DesafioController extends Controller
             $unitIds = array_map('intval', array_keys($metas));
         }
 
-        // Começa na hora da criação quando o início é hoje: nada anterior conta.
+        // Sem retroativo, começa na hora da criação quando o início é hoje: nada anterior conta (R-04).
         $inicio = Carbon::parse($data['inicio'])->startOfDay();
-        if ($inicio->lessThan(now())) {
+        if (! $retroativo && $inicio->lessThan(now())) {
             $inicio = now()->startOfMinute();
         }
 
         $tipo = (string) $data['tipo'];
+        $metrica = $individual ? (string) ($data['metrica'] ?? Desafio::METRICA_MATRICULAS) : null;
         $alvo = $tipo === Desafio::TIPO_CORRIDA ? (int) $data['alvo'] : null;
         $titulo = trim((string) ($data['titulo'] ?? ''));
         if ($titulo === '') {
             $titulo = match (true) {
-                $individual => [
+                $individual => ([
                     'hoje' => 'Meta do dia',
                     'semana' => 'Meta da semana',
                     'mes' => 'Meta do mês',
                     'campanha' => 'Meta da campanha',
-                ][$data['referencia'] ?? ''] ?? 'Meta da escola',
+                ][$data['referencia'] ?? ''] ?? 'Meta da escola').($metrica === Desafio::METRICA_VISITAS ? ' · visitas' : ''),
                 $alvo === 1 => 'Primeira matrícula',
                 default => self::TITULOS[$tipo].($alvo ? " ({$alvo} matrículas)" : ''),
             };
@@ -224,6 +238,7 @@ class DesafioController extends Controller
             'premio' => $data['premio'] ?? null,
             'unidade_ids' => $unitIds,
             'metas' => $metas,
+            'metrica' => $metrica,
             'criado_por' => $user->id,
         ]);
 
@@ -385,7 +400,10 @@ class DesafioController extends Controller
      */
     private function audit(Desafio $desafio, array $placar): array
     {
-        $ids = collect($placar['rows'])->flatMap(fn (array $row) => collect($row['registros'])->pluck('id'))->all();
+        $registros = collect($placar['rows'])->flatMap(fn (array $row) => $row['registros']);
+        $ids = $registros->where('fonte', ChallengeScoreboard::FONTE_SISTEMA)->pluck('id')->all();
+        $leadIds = $registros->where('fonte', ChallengeScoreboard::FONTE_PLANILHA)->pluck('id')->all();
+        $leadAlunos = Lead::query()->whereIn('id', $leadIds)->pluck('aluno', 'id');
         $sellerIds = collect($placar['rows'])->flatMap(fn (array $row) => collect($row['registros'])->pluck('vendedor_id'))->filter()->unique()->all();
         $sellers = Vendedor::query()->whereIn('id', $sellerIds)->pluck('nome', 'id');
 
@@ -402,7 +420,8 @@ class DesafioController extends Controller
                 'registros' => collect($row['registros'])->map(fn (array $registro): array => [
                     'id' => $registro['id'],
                     'em' => $registro['em'],
-                    'aluno' => $alunos->get($registro['id']) ?: 'Sem nome',
+                    'fonte' => $registro['fonte'],
+                    'aluno' => ($registro['fonte'] === ChallengeScoreboard::FONTE_PLANILHA ? $leadAlunos->get($registro['id']) : $alunos->get($registro['id'])) ?: 'Sem nome',
                     'vendedor' => $registro['vendedor_id'] ? ($sellers->get($registro['vendedor_id']) ?? 'Vendedor') : 'Sem vendedor',
                 ])->values(),
             ])->values(),
@@ -496,7 +515,7 @@ class DesafioController extends Controller
      * Metas de cada escola ativa para preencher a missão individual: semanal e
      * mensal do cadastro; geral da campanha vigente da escola.
      *
-     * @return list<array{unidade_id: int, nome: string, semanal: int|null, mensal: int|null, geral: int|null, geral_fim: string|null}>
+     * @return list<array{unidade_id: int, nome: string, semanal: int|null, mensal: int|null, geral: int|null, geral_inicio: string|null, geral_fim: string|null}>
      */
     private function goals(CarbonImmutable $now): array
     {
@@ -520,6 +539,7 @@ class DesafioController extends Controller
                 'semanal' => $unit->meta_semanal,
                 'mensal' => $unit->meta_mensal,
                 'geral' => $campaign?->meta,
+                'geral_inicio' => $campaign?->inicio?->toDateString(),
                 'geral_fim' => $campaign?->fim?->toDateString(),
             ];
         })->all());

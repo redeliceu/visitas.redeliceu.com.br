@@ -4,6 +4,7 @@ namespace App\Support\Desafios;
 
 use App\Models\Desafio;
 use App\Models\DesafioResultado;
+use App\Models\Lead;
 use App\Models\Matricula;
 use App\Models\MatriculaAudit;
 use App\Models\Unidade;
@@ -21,13 +22,18 @@ use Illuminate\Support\Facades\DB;
  * O placar é sempre recalculado a partir dos registros (R-40); nada é
  * acumulado em contador.
  *
- * @phpstan-type Registro array{id: int, em: string, vendedor_id: int|null}
+ * @phpstan-type Registro array{id: int, em: string, vendedor_id: int|null, fonte: string}
  * @phpstan-type Linha array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, valor: int, alcancado_em: CarbonImmutable|null, chegou: bool, posicao: int, pontos: int, progresso: int, registros: list<Registro>}
  * @phpstan-type Placar array{rows: list<Linha>, terminou_em: CarbonImmutable|null, descartes: array<string, int>, sem_vendedor: int}
  */
 class ChallengeScoreboard
 {
     /** Fontes gravadas pelos importadores; visitas delas não contam (R-21). */
+    /** Origem do registro: efetivado no sistema ou lead "Matriculado" da planilha/importação (R-15). */
+    public const FONTE_SISTEMA = 'sistema';
+
+    public const FONTE_PLANILHA = 'planilha';
+
     public const FONTES_IMPORTADAS = [
         LegacyLeadImportService::SOURCE_MANUAL,
         LegacyLeadImportService::SOURCE_SHEET,
@@ -197,6 +203,7 @@ class ChallengeScoreboard
                 'id' => (int) $registro['id'],
                 'em' => (string) $registro['em'],
                 'vendedor_id' => isset($registro['vendedor_id']) ? (int) $registro['vendedor_id'] : null,
+                'fonte' => (string) ($registro['fonte'] ?? self::FONTE_SISTEMA),
             ], $r->registros)),
         ])->all());
     }
@@ -206,7 +213,7 @@ class ChallengeScoreboard
      * blocos da arena fora de um desafio (ex.: "Tripulantes da semana").
      *
      * @param  list<int>  $unitIds
-     * @return Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null}>
+     * @return Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string}>
      */
     public function enrollments(array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim): Collection
     {
@@ -226,7 +233,7 @@ class ChallengeScoreboard
      * Matrículas efetivadas no sistema (R-10 a R-14).
      *
      * @param  list<int>  $unitIds
-     * @return array{0: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null}>, 1: array<string, int>}
+     * @return array{0: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string}>, 1: array<string, int>}
      */
     private function enrollmentRecords(array $unitIds, CarbonImmutable $inicio, CarbonImmutable $janelaFim): array
     {
@@ -263,8 +270,41 @@ class ChallengeScoreboard
                 'em' => CarbonImmutable::instance($enrollment->created_at)->toIso8601String(),
                 'unidade_id' => (int) $enrollment->unidade_id,
                 'vendedor_id' => $sellerId !== null ? (int) $sellerId : null,
+                'fonte' => self::FONTE_SISTEMA,
             ]);
         }
+
+        // Leads "Matriculado" vindas da planilha/importação, pela data de matrícula (R-15, D-046).
+        // Lead com matrícula no sistema (direta ou pela visita) fica só com a do sistema.
+        $planilha = Lead::query()
+            ->whereIn('unidade_id', $unitIds)
+            ->whereHas('status', fn (Builder $query) => $query->where('nome', 'Matriculado'))
+            ->where(fn (Builder $query) => $query
+                ->whereBetween('data_matricula', [$inicio, $janelaFim])
+                ->orWhere(fn (Builder $undated) => $undated
+                    ->whereNull('data_matricula')
+                    ->whereBetween('data', [$inicio, $janelaFim])))
+            ->whereDoesntHave('matriculas')
+            ->whereDoesntHave('visitas', fn (Builder $query) => $query->whereHas('matriculas'))
+            ->get(['id', 'unidade_id', 'vendedor_id', 'data', 'data_matricula']);
+
+        foreach ($planilha as $lead) {
+            if (isset($seen['l'.$lead->id])) {
+                $descartes['duplicadas']++;
+
+                continue;
+            }
+            $seen['l'.$lead->id] = true;
+            $quando = $lead->data_matricula ?? $lead->data;
+            $records->push([
+                'id' => $lead->id,
+                'em' => CarbonImmutable::parse($quando)->toIso8601String(),
+                'unidade_id' => (int) $lead->unidade_id,
+                'vendedor_id' => $lead->vendedor_id !== null ? (int) $lead->vendedor_id : null,
+                'fonte' => self::FONTE_PLANILHA,
+            ]);
+        }
+        $records = $records->sortBy([['em', 'asc'], ['id', 'asc']])->values();
 
         // Reativadas durante o desafio, mas efetivadas antes dele (R-11).
         $descartes['reativadas_fora_do_periodo'] = MatriculaAudit::query()
@@ -283,7 +323,7 @@ class ChallengeScoreboard
      * Visitas lançadas no sistema (R-20 a R-23).
      *
      * @param  list<int>  $unitIds
-     * @return array{0: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null}>, 1: array<string, int>}
+     * @return array{0: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string}>, 1: array<string, int>}
      */
     private function visitRecords(Desafio $desafio, array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim, CarbonImmutable $now): array
     {
@@ -308,6 +348,7 @@ class ChallengeScoreboard
                 'em' => CarbonImmutable::instance($visit->created_at)->toIso8601String(),
                 'unidade_id' => (int) $visit->unidade_id,
                 'vendedor_id' => $visit->vendedor_id !== null ? (int) $visit->vendedor_id : null,
+                'fonte' => self::FONTE_SISTEMA,
             ])
             ->values();
 
@@ -325,7 +366,7 @@ class ChallengeScoreboard
     }
 
     /**
-     * @param  array<int, array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, registros: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null}>}>  $participants
+     * @param  array<int, array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, registros: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string}>}>  $participants
      * @param  array<string, int>  $descartes
      * @return array{
      *     rows: list<Linha>,
@@ -356,6 +397,7 @@ class ChallengeScoreboard
                     'id' => $r['id'],
                     'em' => $r['em'],
                     'vendedor_id' => $r['vendedor_id'],
+                    'fonte' => $r['fonte'],
                 ])->all()),
             ];
         });
