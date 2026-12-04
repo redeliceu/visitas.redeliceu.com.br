@@ -15,7 +15,9 @@ use App\Models\Visita;
 use App\Support\GoogleSheets\GoogleDriveClient;
 use App\Support\LegacyLeadImportService;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\QueryException;
+use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -421,6 +423,43 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         $report = (string) Storage::disk('local')->get(Storage::disk('local')->files('importacoes-planilhas')[0]);
         $this->assertStringContainsString('Linha 2: o banco recusou um dos valores', $report);
         $this->assertStringNotContainsString('Linha Quebrada', $report);
+    }
+
+    public function test_a_too_long_value_names_the_sheet_column_and_an_unwritable_log_does_not_stop_the_import(): void
+    {
+        Lead::creating(function (Lead $lead): void {
+            if ($lead->aluno === 'Comentário na coluna errada') {
+                // Like MySQL's PDOException: string SQLSTATE code (the constructor only takes ints).
+                $pdo = new class("SQLSTATE[22001]: String data, right truncated: 1406 Data too long for column 'aluno' at row 1") extends \PDOException
+                {
+                    public function __construct(string $message)
+                    {
+                        $this->message = $message;
+                        $this->code = '22001';
+                    }
+                };
+                throw new QueryException('mysql', 'insert into leads', [], $pdo);
+            }
+        });
+        // Simulates laravel.log owned by root: any attempt to log throws.
+        $this->app->instance(ExceptionHandler::class, new class($this->app) extends Handler
+        {
+            public function report(\Throwable $e): void
+            {
+                throw new \UnexpectedValueException('laravel.log could not be opened in append mode');
+            }
+        });
+        $this->sheetRows = [
+            $this->row(['Nome do Aluno' => 'Comentário na coluna errada']),
+            $this->row(['Celular 1 Responsável (Mãe)' => '11977776666']),
+        ];
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $this->assertSame(['Pedro de Souza'], Lead::query()->pluck('aluno')->all());
+        $linhas = PlanilhaSincronizacao::query()->sole()->linhas_irregulares;
+        $this->assertCount(1, $linhas);
+        $this->assertStringStartsWith('O campo "Nome do Aluno" está maior do que o permitido', $linhas[0]['motivo']);
     }
 
     public function test_an_unexpected_error_in_the_sheet_test_shows_a_message_instead_of_a_500(): void

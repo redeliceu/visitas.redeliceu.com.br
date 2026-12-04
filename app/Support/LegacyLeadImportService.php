@@ -32,6 +32,19 @@ use Throwable;
 
 class LegacyLeadImportService
 {
+    /** Sheet column names shown when the database refuses a value (by table column). */
+    private const COLUMN_LABELS = [
+        'aluno' => '"Nome do Aluno"',
+        'responsavel' => '"Nome Responsável"',
+        'telefone' => '"Celular 1 Responsável (Mãe)"',
+        'telefone_secundario' => '"Celular 2 Responsável (Pai)"',
+        'email' => '"E-Mail Responsável"',
+        'canal_contato' => '"Canal Contato"',
+        'canal_mkt' => '"Canal MKT"',
+        'desconto' => '"Desconto (%)"',
+        'idade' => '"Idade"',
+    ];
+
     public const SOURCE_MANUAL = 'Importação histórica';
 
     public const SOURCE_SHEET = 'Planilha Google';
@@ -573,10 +586,22 @@ class LegacyLeadImportService
      */
     private function databaseFailure(QueryException $exception): string
     {
-        report($exception);
+        // A log that cannot be written (e.g. laravel.log owned by root) must not
+        // abort the whole import: the row is still skipped and listed.
+        try {
+            report($exception);
+        } catch (Throwable) {
+            // Ignored on purpose.
+        }
+
+        $column = preg_match("/for column '([a-z_]+)'/i", $exception->getMessage(), $match) === 1
+            ? (self::COLUMN_LABELS[strtolower($match[1])] ?? null)
+            : null;
 
         return match ((string) $exception->getCode()) {
-            '22001' => 'um dos valores é maior do que o campo permite (ex.: texto ou telefone longo demais); a linha precisa de revisão.',
+            '22001' => $column !== null
+                ? "o campo {$column} está maior do que o permitido (texto longo demais, talvez um comentário na coluna errada); a linha precisa de revisão."
+                : 'um dos valores é maior do que o campo permite (ex.: texto ou telefone longo demais); a linha precisa de revisão.',
             '22007', '22008' => 'uma data ou horário foi recusado pelo banco; a linha precisa de revisão.',
             '22003' => 'um número está fora do intervalo aceito (ex.: idade ou desconto); a linha precisa de revisão.',
             default => 'o banco recusou um dos valores (SQLSTATE '.$exception->getCode().'); a linha precisa de revisão.',
