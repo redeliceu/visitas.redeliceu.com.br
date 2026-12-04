@@ -4467,3 +4467,312 @@
         grid-row: 2;
     }
 }
+
+/* Missão em destaque: resumo no topo, raias legíveis e marcas alinhadas ao % */
+.mm-race-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px 28px;
+    padding-bottom: 20px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid #1f4467;
+}
+
+.mm-race-title {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+
+.mm-race-title h2 {
+    margin: 0;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 28px;
+    line-height: 1.15;
+    color: #ffffff;
+}
+
+.mm-race-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.mm-race-dates {
+    font-size: 12px;
+    font-weight: 700;
+    color: #c9dcff;
+}
+
+.mm-race-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, auto));
+    gap: 10px;
+    margin: 0;
+}
+
+.mm-race-stats > div {
+    min-width: 120px;
+    padding: 10px 14px;
+    border: 1px solid #1f4467;
+    border-radius: 14px;
+    background: rgba(14, 36, 56, 0.7);
+}
+
+.mm-race-stats dt {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #8fb3d9;
+}
+
+.mm-race-stats dd {
+    margin: 4px 0 0;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 20px;
+    font-weight: 700;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mm-race-stats .is-gold {
+    border-color: rgba(242, 182, 50, 0.55);
+}
+
+.mm-race-stats .is-gold dd {
+    color: #f2b632;
+}
+
+.mm-race-head .mm-moon {
+    width: 40px;
+    height: 40px;
+}
+
+.mm-race-head .mm-earth {
+    width: 26px;
+    height: 26px;
+}
+
+.mm-lane {
+    grid-template-columns: 200px minmax(0, 1fr) 96px;
+}
+
+.mm-lane-name strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    line-height: 1.25;
+}
+
+/* O nariz do foguete marca o % exato: as órbitas ficam na mesma régua. */
+.mm-rail-inner {
+    left: 92px;
+    right: 14px;
+}
+
+.mm-rocket {
+    margin-left: -92px;
+}
+
+.mm-trail {
+    left: -92px;
+}
+
+.mm-orbit {
+    border-left-color: #2c5378;
+}
+
+.mm-orbit.is-passed {
+    border-left: 1px solid rgba(242, 182, 50, 0.55);
+}
+
+.mm-finish {
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    right: -3px;
+    width: 6px;
+    border-radius: 3px;
+    background: repeating-linear-gradient(
+        180deg,
+        #e8eef4 0 6px,
+        #15334f 6px 12px
+    );
+    opacity: 0.8;
+}
+
+@media (max-width: 760px) {
+    .mm-race-top {
+        align-items: stretch;
+    }
+
+    .mm-race-title h2 {
+        font-size: 22px;
+    }
+
+    .mm-race-stats {
+        width: 100%;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .mm-race-stats > div {
+        min-width: 0;
+        padding: 8px 10px;
+    }
+
+    .mm-race-stats dd {
+        font-size: 16px;
+    }
+
+    .mm-lane {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+}
+
+/* Missão em destaque — versão minimalista */
+.mm-race {
+    padding: 24px 26px 18px;
+}
+
+.mm-race-top {
+    align-items: center;
+    gap: 14px 24px;
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+    border-bottom-color: rgba(31, 68, 103, 0.7);
+}
+
+.mm-race-title {
+    gap: 6px;
+}
+
+.mm-race-title h2 {
+    font-size: 24px;
+}
+
+.mm-race-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 13px;
+    color: #a9c2dc;
+}
+
+.mm-race-stats {
+    display: flex;
+    gap: 28px;
+}
+
+.mm-race-stats > div {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.mm-race-stats dd {
+    margin: 0;
+    font-size: 24px;
+    line-height: 1.1;
+}
+
+.mm-race-stats dt {
+    margin-top: 2px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: #8fb3d9;
+}
+
+.mm-lanes {
+    gap: 10px;
+}
+
+.mm-rail {
+    height: 52px;
+    border: 0;
+    background: rgba(201, 220, 255, 0.05);
+}
+
+.mm-rocket {
+    top: 0;
+}
+
+.mm-trail {
+    top: 24px;
+}
+
+.mm-orbit {
+    top: 14px;
+    bottom: 14px;
+    border-left: 1px solid rgba(201, 220, 255, 0.12);
+}
+
+.mm-orbit.is-passed {
+    border-left-color: rgba(242, 182, 50, 0.5);
+}
+
+.mm-finish {
+    top: 12px;
+    bottom: 12px;
+    width: 4px;
+    right: -2px;
+    opacity: 0.55;
+}
+
+.mm-lane-score strong {
+    font-size: 20px;
+}
+
+.mm-race-foot {
+    justify-content: flex-end;
+    margin-top: 12px;
+}
+
+.mm-race-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #f2b632;
+    text-decoration: none;
+}
+
+.mm-race-link:hover {
+    text-decoration: underline;
+}
+
+@media (max-width: 760px) {
+    .mm-race {
+        padding: 18px 14px 14px;
+    }
+
+    .mm-race-stats {
+        width: 100%;
+        gap: 20px;
+    }
+
+    .mm-race-stats > div {
+        align-items: flex-start;
+    }
+
+    .mm-race-stats dd {
+        font-size: 20px;
+    }
+}

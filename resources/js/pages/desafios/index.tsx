@@ -988,24 +988,15 @@ export default function DesafiosIndex({
                             <RaceTrack
                                 challenge={featured}
                                 crewCounts={crewCounts}
+                                heading
                                 footer={
-                                    <>
-                                        <span className="mm-race-note">
-                                            <StatusChip
-                                                status={featured.status}
-                                            />{' '}
-                                            Órbitas a cada 25% do caminho. O
-                                            placar atualiza sozinho a cada
-                                            minuto.
-                                        </span>
-                                        <a
-                                            className="mm-btn-gold"
-                                            href={`/desafios/${featured.id}`}
-                                        >
-                                            Ver missão completa{' '}
-                                            <ArrowRight size={16} />
-                                        </a>
-                                    </>
+                                    <a
+                                        className="mm-race-link"
+                                        href={`/desafios/${featured.id}`}
+                                    >
+                                        Ver missão completa{' '}
+                                        <ArrowRight size={15} />
+                                    </a>
                                 }
                             />
                         ) : (
