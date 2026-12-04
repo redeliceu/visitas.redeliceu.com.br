@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $premio
  * @property array<int, int> $unidade_ids
  * @property array<int, int>|null $metas
+ * @property string|null $metrica
  * @property Carbon|null $terminou_em
  * @property Carbon|null $congelado_em
  * @property Carbon|null $cancelado_em
@@ -36,6 +37,13 @@ class Desafio extends Model
 
     /** Missão individual: cada escola persegue a própria meta (D-044). */
     public const TIPO_META_UNIDADE = 'meta_unidade';
+
+    public const METRICA_MATRICULAS = 'matriculas';
+
+    public const METRICA_VISITAS = 'visitas';
+
+    /** Métricas que a missão individual pode avaliar (R-76). */
+    public const METRICAS = [self::METRICA_MATRICULAS, self::METRICA_VISITAS];
 
     public const TIPOS = [
         self::TIPO_META_UNIDADE,
@@ -77,6 +85,7 @@ class Desafio extends Model
         'premio',
         'unidade_ids',
         'metas',
+        'metrica',
         'terminou_em',
         'congelado_em',
         'cancelado_em',
@@ -123,6 +132,10 @@ class Desafio extends Model
 
     public function contaVisitas(): bool
     {
+        if ($this->individual()) {
+            return $this->metrica === self::METRICA_VISITAS;
+        }
+
         return $this->tipo === self::TIPO_MAIS_VISITAS;
     }
 

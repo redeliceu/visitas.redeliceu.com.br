@@ -4175,26 +4175,6 @@
     background: #f3f8ff;
 }
 
-.mm-preset {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 10px 14px;
-    border-radius: 12px;
-    border: 1px dashed #f2b632;
-    background: #fff8e6;
-    color: #15334f;
-    font-weight: 700;
-    cursor: pointer;
-}
-
-.mm-preset small {
-    margin-left: auto;
-    font-weight: 400;
-    color: #8a6a1d;
-}
-
 .mm-goal-list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -4266,5 +4246,224 @@
 @media (max-width: 560px) {
     .mm-mode-picker {
         grid-template-columns: 1fr;
+    }
+}
+
+/* Início retroativo (R-05) */
+.mm-modal .mm-check {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #15334f;
+    cursor: pointer;
+}
+
+.mm-modal .mm-check input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: #15334f;
+}
+
+.mm-modal .mm-check span {
+    font-weight: 400;
+    color: #58718d;
+}
+
+/* Modal "Nova missão" em seções de uma coluna */
+.es-modal-card.mm-new-mission {
+    width: min(620px, calc(100vw - 32px));
+}
+
+.mm-new-mission .es-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 18px 24px 8px;
+}
+
+.mm-new-mission .mm-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 0;
+    border-top: 1px solid #edf2f8;
+}
+
+.mm-new-mission .mm-sec.mm-two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.mm-sec-title {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #58718d;
+}
+
+.mm-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.mm-new-mission .mm-mode-picker {
+    margin-bottom: 16px;
+}
+
+.mm-new-mission .mm-mode-picker button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+}
+
+.mm-new-mission .mm-mode-picker button > span {
+    display: grid;
+    gap: 2px;
+}
+
+.mm-new-mission .mm-mode-picker small {
+    font-size: 0.78rem;
+    color: #58718d;
+}
+
+.mm-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.mm-inline select {
+    flex: 1 1 220px;
+}
+
+.mm-new-mission .mm-inline-field {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #36516a;
+}
+
+.mm-inline-field input {
+    width: 72px;
+    text-align: right;
+}
+
+.mm-period-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+.mm-period-line .mm-hint {
+    margin-top: 0;
+}
+
+.mm-new-mission .mm-goal-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.mm-new-mission .mm-goal-list li span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mm-points {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+}
+
+.mm-points .mm-hint {
+    margin-top: 0;
+}
+
+@media (max-width: 560px) {
+    .mm-new-mission .mm-goal-list,
+    .mm-new-mission .mm-sec.mm-two {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Cartão "Outras missões": respiro nas bordas e leitura no celular */
+.mm-mission {
+    padding: 20px 22px;
+    gap: 12px;
+    min-width: 0;
+}
+
+.mm-mission-head {
+    align-items: flex-start;
+    gap: 10px 12px;
+}
+
+.mm-mission-head strong {
+    flex: 1 1 160px;
+    min-width: 0;
+    line-height: 1.3;
+}
+
+.mm-mission-tags {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.mm-mission-meta {
+    line-height: 1.5;
+}
+
+.mm-mini-lane {
+    grid-template-columns: minmax(0, 1fr) minmax(56px, 110px) auto;
+    gap: 10px;
+}
+
+.mm-mini-lane strong {
+    min-width: 36px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+    .mm-panel {
+        padding: 18px 16px;
+    }
+
+    .mm-mission {
+        padding: 16px 18px;
+    }
+
+    .mm-mission-tags {
+        justify-content: flex-start;
+    }
+
+    .mm-mini-lane {
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 6px;
+        font-size: 13px;
+    }
+
+    .mm-mini-lane .mm-mini-bar {
+        grid-column: 1 / -1;
+        grid-row: 2;
     }
 }

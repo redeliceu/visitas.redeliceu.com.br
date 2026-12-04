@@ -7,6 +7,7 @@ use App\Models\Desafio;
 use App\Models\DesafioComentario;
 use App\Models\DesafioResultado;
 use App\Models\Lead;
+use App\Models\LeadStatus;
 use App\Models\Matricula;
 use App\Models\MatriculaAudit;
 use App\Models\Unidade;
@@ -380,6 +381,121 @@ class DesafiosTest extends TestCase
                 ->where('challenge.modo', 'individual')
                 ->has('challenge.rows', 2)
                 ->where('challenge.rows.0.meta', 4));
+    }
+
+    public function test_individual_mission_can_measure_visits_instead_of_enrollments(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-07 08:00:00'));
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $this->actingAs($master)->post(route('desafios.store'), [
+            'tipo' => Desafio::TIPO_META_UNIDADE,
+            'metrica' => Desafio::METRICA_VISITAS,
+            'referencia' => 'semana',
+            'metas' => [$this->norte->id => 2, $this->sul->id => 1],
+            'inicio' => '2026-12-07',
+            'fim' => '2026-12-11',
+            'pontos' => 3,
+        ])->assertRedirect();
+        $desafio = Desafio::query()->firstOrFail();
+        $this->assertSame('Meta da semana · visitas', $desafio->titulo);
+        $this->assertTrue($desafio->contaVisitas());
+
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+        $this->visit($this->norte, '2026-12-08');
+        $this->visit($this->norte, '2026-12-08');
+        $this->visit($this->sul, '2026-12-08', 'Planilha Google'); // importada não conta
+        $this->enroll($this->sul); // matrícula gera visita manual: conta 1 visita
+
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+        $this->assertSame(['Unidade Norte' => 2, 'Unidade Sul' => 1], $this->values($placar));
+        $this->assertSame([3, 3], array_column($placar['rows'], 'pontos'));
+
+        $this->actingAs($master)->post(route('desafios.store'), [
+            'tipo' => Desafio::TIPO_META_UNIDADE,
+            'metrica' => 'leads',
+            'metas' => [$this->norte->id => 2],
+            'inicio' => '2026-12-08',
+            'fim' => '2026-12-11',
+            'pontos' => 3,
+        ])->assertSessionHasErrors('metrica');
+
+        $this->actingAs($master)->get(route('desafios.show', $desafio))
+            ->assertInertia(fn (Assert $page) => $page->where('challenge.unidade', 'visitas'));
+    }
+
+    public function test_retroactive_mission_counts_records_since_the_start_of_the_period(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-01 10:00:00'));
+        $this->enroll($this->norte); // antes do lançamento, dentro do mês
+        $this->travelTo(Carbon::parse('2026-11-30 10:00:00'));
+        $this->enroll($this->norte); // mês anterior: não conta
+
+        $this->travelTo(Carbon::parse('2026-12-07 14:30:00'));
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $payload = [
+            'tipo' => Desafio::TIPO_META_UNIDADE,
+            'referencia' => 'mes',
+            'metas' => [$this->norte->id => 2],
+            'inicio' => '2026-12-01',
+            'fim' => '2026-12-31',
+            'pontos' => 5,
+        ];
+
+        $this->actingAs($master)->post(route('desafios.store'), $payload)->assertSessionHasErrors('inicio');
+        $this->actingAs($master)->post(route('desafios.store'), [...$payload, 'retroativo' => true, 'inicio' => '2026-08-01'])
+            ->assertSessionHasErrors('inicio');
+        $this->actingAs($master)->post(route('desafios.store'), [...$payload, 'retroativo' => true, 'inicio' => '2026-11-01', 'fim' => '2026-11-30'])
+            ->assertSessionHasErrors('fim');
+        $this->actingAs($master)->post(route('desafios.store'), [...$payload, 'retroativo' => true])->assertRedirect();
+
+        $desafio = Desafio::query()->firstOrFail();
+        $this->assertSame('2026-12-01 00:00:00', $desafio->inicio->toDateTimeString());
+
+        $this->enroll($this->norte);
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+        $this->assertSame(['Unidade Norte' => 2], $this->values($placar));
+        $this->assertTrue($placar['rows'][0]['chegou']);
+    }
+
+    public function test_spreadsheet_leads_marked_as_enrolled_count_by_enrollment_date(): void
+    {
+        $matriculado = LeadStatus::query()->create(['nome' => 'Matriculado', 'ativo' => true, 'ordem' => 11]);
+        $atendendo = LeadStatus::query()->create(['nome' => 'Atendendo', 'ativo' => true, 'ordem' => 2]);
+        $ana = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Ana']);
+        $desafio = $this->challenge(Desafio::TIPO_MAIS_MATRICULAS);
+
+        $planilha = fn (array $extra): Lead => Lead::query()->create([
+            'unidade_id' => $this->norte->id,
+            'data' => '2026-11-20',
+            'responsavel' => 'Família planilha',
+            'aluno' => 'Aluno planilha',
+            'status_id' => $matriculado->id,
+            'origem' => 'Planilha Google',
+            ...$extra,
+        ]);
+        $planilha(['data_matricula' => '2026-12-08 00:00:00', 'vendedor_id' => $ana->id]); // conta
+        $planilha(['data_matricula' => '2026-12-01 00:00:00']); // antes do período
+        $planilha(['data_matricula' => '2026-12-09 00:00:00', 'status_id' => $atendendo->id]); // não está matriculada
+        $planilha(['data_matricula' => null, 'data' => '2026-12-09']); // sem data de matrícula: usa a data da lead
+
+        // Lead com matrícula no sistema conta uma vez só, pela matrícula do sistema.
+        $this->travelTo(Carbon::parse('2026-12-08 10:00:00'));
+        $comSistema = $planilha(['data_matricula' => '2026-12-08 00:00:00']);
+        $this->enroll($this->norte, $comSistema);
+
+        $this->travelTo(Carbon::parse('2026-12-10 10:00:00'));
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(['Unidade Norte' => 3, 'Unidade Leste' => 0, 'Unidade Sul' => 0], $this->values($placar));
+        $fontes = array_column($placar['rows'][0]['registros'], 'fonte');
+        $this->assertSame(['planilha', 'sistema', 'planilha'], $fontes);
+        $this->assertSame($ana->id, $placar['rows'][0]['registros'][0]['vendedor_id']);
+
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $this->actingAs($master)->get(route('desafios.show', $desafio))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('audit.rows.0.registros.0.fonte', 'planilha')
+                ->where('audit.rows.0.registros.0.aluno', 'Aluno planilha'));
     }
 
     private function challenge(string $tipo, ?int $alvo = null, int $pontos = 3): Desafio

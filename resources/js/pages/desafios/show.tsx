@@ -48,6 +48,7 @@ type Audit = {
         registros: Array<{
             id: number;
             em: string;
+            fonte: 'sistema' | 'planilha';
             aluno: string;
             vendedor: string;
         }>;
@@ -77,7 +78,7 @@ const descarteLabels: Record<string, string> = {
 
 const tipoRegras: Record<Challenge['tipo'], string> = {
     meta_unidade:
-        'Missão individual: cada escola persegue a própria meta de matrículas. Toda escola que bater a meta no período leva os pontos.',
+        'Missão individual: cada escola persegue a própria meta (de matrículas ou de visitas, conforme a missão). Toda escola que bater a meta no período leva os pontos.',
     corrida:
         'Vence quem chegar primeiro à meta de matrículas. Empate no número vai para quem chegou antes.',
     mais_matriculas:
@@ -436,13 +437,16 @@ export default function DesafioShow({
                                                     <th>#</th>
                                                     <th>Aluno</th>
                                                     <th>Vendedor</th>
+                                                    <th>Origem</th>
                                                     <th>Registrado em</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
                                                 {row.registros.map(
                                                     (registro) => (
-                                                        <tr key={registro.id}>
+                                                        <tr
+                                                            key={`${registro.fonte}-${registro.id}`}
+                                                        >
                                                             <td>
                                                                 {registro.id}
                                                             </td>
@@ -453,6 +457,12 @@ export default function DesafioShow({
                                                                 {
                                                                     registro.vendedor
                                                                 }
+                                                            </td>
+                                                            <td>
+                                                                {registro.fonte ===
+                                                                'planilha'
+                                                                    ? 'Planilha (lead)'
+                                                                    : 'Sistema'}
                                                             </td>
                                                             <td>
                                                                 {formatDateTime(
