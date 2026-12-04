@@ -5,6 +5,7 @@ import '@fontsource/inter/800.css';
 import '@fontsource/space-grotesk/500.css';
 import '@fontsource/space-grotesk/700.css';
 import { Icon } from '@iconify/react';
+import { Target, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { EmojiName } from './emojis';
 import { emojis } from './emojis';
@@ -13,6 +14,8 @@ export type ChallengeRow = {
     key: string;
     unidade_id: number | null;
     rotulo: string;
+    /** Meta da escola na missão individual; null nas gerais. */
+    meta: number | null;
     valor: number;
     posicao: number;
     pontos: number;
@@ -31,7 +34,14 @@ export type ChallengeStatus =
 export type Challenge = {
     id: number;
     titulo: string;
-    tipo: 'corrida' | 'mais_matriculas' | 'mais_visitas' | 'melhor_vendedor';
+    tipo:
+        | 'meta_unidade'
+        | 'corrida'
+        | 'mais_matriculas'
+        | 'mais_visitas'
+        | 'melhor_vendedor';
+    /** Individual: cada escola contra a própria meta. Geral: todas disputam entre si. */
+    modo: 'individual' | 'geral';
     alvo: number | null;
     pontos: number;
     premio: string | null;
@@ -234,6 +244,9 @@ export function pointsLabel(challenge: Challenge): string {
     if (challenge.tipo === 'melhor_vendedor') {
         return 'destaque individual';
     }
+    if (challenge.modo === 'individual') {
+        return `vale ${challenge.pontos} ${challenge.pontos === 1 ? 'ponto' : 'pontos'} por meta batida`;
+    }
 
     return `vale ${challenge.pontos} ${challenge.pontos === 1 ? 'ponto' : 'pontos'}`;
 }
@@ -247,6 +260,41 @@ export function pointsTable(points: number): string {
                 5: '1º 5 · 2º 3 · 3º 1',
             } as Record<number, string>
         )[points] ?? ''
+    );
+}
+
+/** Regra de pontos em uma frase, conforme o formato da missão. */
+export function scoringRule(challenge: Challenge): string {
+    if (challenge.tipo === 'melhor_vendedor') {
+        return 'Não soma pontos para a unidade';
+    }
+    if (challenge.modo === 'individual') {
+        return `Cada escola que bater a própria meta leva ${challenge.pontos} ${challenge.pontos === 1 ? 'ponto' : 'pontos'}`;
+    }
+
+    return pointsTable(challenge.pontos);
+}
+
+/** Escolas que bateram a meta numa missão individual. */
+export function goalHits(challenge: Challenge): ChallengeRow[] {
+    return challenge.modo === 'individual'
+        ? challenge.rows.filter((row) => row.chegou)
+        : [];
+}
+
+export function ModeChip({ modo }: { modo: Challenge['modo'] }) {
+    return (
+        <span className={`mm-mode mm-mode-${modo}`}>
+            {modo === 'individual' ? (
+                <>
+                    <Target size={12} /> Individual
+                </>
+            ) : (
+                <>
+                    <Users size={12} /> Geral
+                </>
+            )}
+        </span>
     );
 }
 

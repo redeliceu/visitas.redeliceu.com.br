@@ -14,6 +14,8 @@ use Illuminate\Support\Carbon;
  * @property ?Carbon $sellflux_token_updated_at
  * @property ?string $planilha_google_id
  * @property ?Carbon $planilha_importada_em
+ * @property ?int $meta_semanal
+ * @property ?int $meta_mensal
  */
 class Unidade extends Model
 {
@@ -34,6 +36,8 @@ class Unidade extends Model
     {
         return [
             'ativo' => 'boolean',
+            'meta_semanal' => 'integer',
+            'meta_mensal' => 'integer',
             'sellflux_token' => 'encrypted',
             'sellflux_token_updated_at' => 'datetime',
             'planilha_importada_em' => 'datetime',

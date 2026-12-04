@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Campanha;
 use App\Models\Desafio;
 use App\Models\DesafioComentario;
 use App\Models\DesafioResultado;
@@ -267,6 +268,118 @@ class DesafiosTest extends TestCase
 
         $this->assertNull($desafio->fresh()->congelado_em);
         $this->assertSame(0, app(MonthlyRanking::class)->build(now())[0]['pontos']);
+    }
+
+    public function test_individual_mission_scores_every_school_that_reaches_its_own_goal(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_META_UNIDADE, pontos: 3);
+        $desafio->update(['metas' => [(string) $this->norte->id => 2, (string) $this->sul->id => 1, (string) $this->leste->id => 3]]);
+
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+        $this->enroll($this->norte);
+        $this->enroll($this->norte);
+        $this->enroll($this->leste);
+
+        $this->travelTo(Carbon::parse('2026-12-08 10:00:00'));
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        // Norte bateu; Leste (1 de 3) fica à frente do Sul (0 de 1) pelo percentual.
+        $this->assertSame(['Unidade Norte', 'Unidade Leste', 'Unidade Sul'], array_column($placar['rows'], 'rotulo'));
+        $this->assertSame([2, 3, 1], array_column($placar['rows'], 'meta'));
+        $this->assertSame([true, false, false], array_column($placar['rows'], 'chegou'));
+        $this->assertSame([100, 33, 0], array_column($placar['rows'], 'progresso'));
+        $this->assertSame([3, 0, 0], array_column($placar['rows'], 'pontos'));
+        $this->assertNull($placar['terminou_em']);
+
+        $this->enroll($this->sul);
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+        $this->assertSame([3, 3, 0], array_column($placar['rows'], 'pontos'), 'Várias escolas pontuam na individual.');
+        $this->assertSame(['Unidade Norte', 'Unidade Sul', 'Unidade Leste'], array_column($placar['rows'], 'rotulo'));
+    }
+
+    public function test_individual_mission_ends_early_when_every_school_reaches_its_goal_and_counts_as_wins(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_META_UNIDADE, pontos: 5);
+        $desafio->update([
+            'unidade_ids' => [$this->norte->id, $this->sul->id],
+            'metas' => [(string) $this->norte->id => 1, (string) $this->sul->id => 1],
+        ]);
+
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+        $this->enroll($this->norte);
+        $this->travelTo(Carbon::parse('2026-12-08 09:30:00'));
+        $this->enroll($this->sul);
+
+        $this->travelTo(Carbon::parse('2026-12-09 10:00:00'));
+        $this->artisan('desafios:apurar')->assertSuccessful();
+        $desafio->refresh();
+        $this->assertSame('2026-12-08 09:30:00', $desafio->terminou_em?->toDateTimeString());
+        $this->assertNotNull($desafio->congelado_em);
+
+        $frozen = app(ChallengeScoreboard::class)->frozenRows($desafio);
+        $this->assertSame([true, true], array_column($frozen, 'chegou'));
+        $this->assertSame([1, 1], array_column($frozen, 'meta'));
+
+        $ranking = collect(app(MonthlyRanking::class)->build(now()))->keyBy('nome');
+        $this->assertSame(5, $ranking['Unidade Norte']['pontos']);
+        $this->assertSame(5, $ranking['Unidade Sul']['pontos']);
+        $this->assertSame(1, $ranking['Unidade Sul']['vitorias'], 'Meta batida conta como vitória.');
+        $this->assertSame(0, $ranking['Unidade Leste']['pontos']);
+    }
+
+    public function test_master_sets_school_goals_and_launches_an_individual_mission(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-07 14:30:00'));
+        $gestor = User::factory()->create(['role' => User::ROLE_GESTOR]);
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $goals = ['metas' => [
+            ['unidade_id' => $this->norte->id, 'semanal' => 4, 'mensal' => 15],
+            ['unidade_id' => $this->sul->id, 'semanal' => 2, 'mensal' => null],
+        ]];
+
+        $this->actingAs($gestor)->put(route('desafios.metas.update'), $goals)->assertForbidden();
+        $this->actingAs($master)->put(route('desafios.metas.update'), $goals)->assertRedirect();
+        $this->assertSame(4, $this->norte->fresh()->meta_semanal);
+        $this->assertSame(15, $this->norte->fresh()->meta_mensal);
+        $this->assertNull($this->sul->fresh()->meta_mensal);
+
+        Campanha::query()->create(['unidade_id' => $this->norte->id, 'inicio' => '2026-11-01', 'fim' => '2027-02-28', 'meta' => 120]);
+        $this->actingAs($master)->get(route('desafios.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('goals.0.nome', 'Unidade Leste')
+                ->where('goals.1.semanal', 4)
+                ->where('goals.1.geral', 120)
+                ->where('goals.1.geral_fim', '2027-02-28'));
+
+        $this->actingAs($master)->post(route('desafios.store'), [
+            'tipo' => Desafio::TIPO_META_UNIDADE,
+            'referencia' => 'semana',
+            'metas' => [$this->norte->id => 4, $this->sul->id => 2, $this->leste->id => null],
+            'inicio' => '2026-12-07',
+            'fim' => '2026-12-13',
+            'pontos' => 3,
+        ])->assertRedirect();
+
+        $desafio = Desafio::query()->firstOrFail();
+        $this->assertSame('Meta da semana', $desafio->titulo);
+        $this->assertTrue($desafio->individual());
+        $this->assertEqualsCanonicalizing([$this->norte->id, $this->sul->id], $desafio->unidade_ids);
+        $this->assertSame(4, $desafio->metaDe($this->norte->id));
+        $this->assertNull($desafio->metaDe($this->leste->id));
+
+        $this->actingAs($master)->post(route('desafios.store'), [
+            'tipo' => Desafio::TIPO_META_UNIDADE,
+            'metas' => [$this->norte->id => 0],
+            'inicio' => '2026-12-07',
+            'fim' => '2026-12-13',
+            'pontos' => 3,
+        ])->assertSessionHasErrors('metas');
+
+        $this->actingAs($master)->get(route('desafios.show', $desafio))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('challenge.modo', 'individual')
+                ->has('challenge.rows', 2)
+                ->where('challenge.rows.0.meta', 4));
     }
 
     private function challenge(string $tipo, ?int $alvo = null, int $pontos = 3): Desafio

@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\DB;
  * acumulado em contador.
  *
  * @phpstan-type Registro array{id: int, em: string, vendedor_id: int|null}
- * @phpstan-type Linha array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, valor: int, alcancado_em: CarbonImmutable|null, chegou: bool, posicao: int, pontos: int, progresso: int, registros: list<Registro>}
+ * @phpstan-type Linha array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, valor: int, alcancado_em: CarbonImmutable|null, chegou: bool, posicao: int, pontos: int, progresso: int, registros: list<Registro>}
  * @phpstan-type Placar array{rows: list<Linha>, terminou_em: CarbonImmutable|null, descartes: array<string, int>, sem_vendedor: int}
  */
 class ChallengeScoreboard
@@ -67,6 +67,7 @@ class ChallengeScoreboard
                 'unidade_id' => $sellers->get($sellerId)?->unidade_id,
                 'vendedor_id' => $sellerId,
                 'rotulo' => trim(($sellers->get($sellerId)->nome ?? 'Vendedor').' · '.($sellers->get($sellerId)?->unidade->nome ?? '')),
+                'meta' => null,
                 'registros' => $records->where('vendedor_id', $sellerId)->values(),
             ]);
         } else {
@@ -76,6 +77,7 @@ class ChallengeScoreboard
                 'unidade_id' => $unitId,
                 'vendedor_id' => null,
                 'rotulo' => $units->get($unitId)->nome ?? 'Unidade '.$unitId,
+                'meta' => $desafio->metaDe($unitId),
                 'registros' => $records->where('unidade_id', $unitId)->values(),
             ]);
         }
@@ -98,6 +100,14 @@ class ChallengeScoreboard
 
                     return $p;
                 });
+            }
+        }
+
+        if ($desafio->individual() && $participants->isNotEmpty()) {
+            // Missão individual termina antes do fim se todas baterem a meta (R-74).
+            $reachTimes = $participants->map(fn (array $p) => $p['meta'] !== null && $p['registros']->count() >= $p['meta'] ? $p['registros'][$p['meta'] - 1]['em'] : null);
+            if ($reachTimes->filter()->count() === $participants->count()) {
+                $terminouEm = CarbonImmutable::parse($reachTimes->sort()->last());
             }
         }
 
@@ -176,12 +186,13 @@ class ChallengeScoreboard
             'unidade_id' => $r->unidade_id,
             'vendedor_id' => $r->vendedor_id,
             'rotulo' => $r->rotulo,
+            'meta' => $desafio->metaDe($r->unidade_id),
             'valor' => $r->valor,
             'alcancado_em' => $r->alcancado_em ? CarbonImmutable::instance($r->alcancado_em) : null,
-            'chegou' => $desafio->isCorrida() && $r->valor >= max(1, (int) $desafio->alvo),
+            'chegou' => $this->reached($desafio, $r->valor, $desafio->metaDe($r->unidade_id)),
             'posicao' => $r->posicao,
             'pontos' => $r->pontos,
-            'progresso' => $this->progress($desafio, $r->valor, $max),
+            'progresso' => $this->progress($desafio, $r->valor, $max, $desafio->metaDe($r->unidade_id)),
             'registros' => array_values(array_map(fn (array $registro): array => [
                 'id' => (int) $registro['id'],
                 'em' => (string) $registro['em'],
@@ -314,7 +325,7 @@ class ChallengeScoreboard
     }
 
     /**
-     * @param  array<int, array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, registros: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null}>}>  $participants
+     * @param  array<int, array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, registros: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null}>}>  $participants
      * @param  array<string, int>  $descartes
      * @return array{
      *     rows: list<Linha>,
@@ -325,18 +336,19 @@ class ChallengeScoreboard
      */
     private function result(Desafio $desafio, array $participants, ?CarbonImmutable $terminouEm, array $descartes, int $semVendedor): array
     {
-        $alvo = max(1, (int) $desafio->alvo);
-        $rows = collect($participants)->map(function (array $p) use ($desafio, $alvo): array {
+        $rows = collect($participants)->map(function (array $p) use ($desafio): array {
             $registros = $p['registros'];
             $valor = $registros->count();
-            $chegou = $desafio->isCorrida() && $valor >= $alvo;
-            $marco = $chegou ? $registros[$alvo - 1]['em'] : ($registros->last()['em'] ?? null);
+            $chegou = $this->reached($desafio, $valor, $p['meta']);
+            $linha = $desafio->individual() ? (int) $p['meta'] : max(1, (int) $desafio->alvo);
+            $marco = $chegou ? $registros[$linha - 1]['em'] : ($registros->last()['em'] ?? null);
 
             return [
                 'key' => $p['key'],
                 'unidade_id' => $p['unidade_id'],
                 'vendedor_id' => $p['vendedor_id'],
                 'rotulo' => $p['rotulo'],
+                'meta' => $p['meta'],
                 'valor' => $valor,
                 'alcancado_em' => $marco ? CarbonImmutable::parse($marco) : null,
                 'chegou' => $chegou,
@@ -348,10 +360,16 @@ class ChallengeScoreboard
             ];
         });
 
-        // Ordem: quem cruzou a chegada (corrida), maior valor, quem chegou antes ao valor final (R-44).
+        // Ordem: quem cruzou a chegada, maior valor (na individual, maior % da meta), quem chegou antes (R-44, R-73).
         $sorted = $rows->sort(function (array $a, array $b): int {
             if ($a['chegou'] !== $b['chegou']) {
                 return $a['chegou'] ? -1 : 1;
+            }
+            if (! $a['chegou'] && $a['meta'] !== null && $b['meta'] !== null) {
+                $ratio = ($b['valor'] * $a['meta']) <=> ($a['valor'] * $b['meta']);
+                if ($ratio !== 0) {
+                    return $ratio;
+                }
             }
             if (! $a['chegou'] && $a['valor'] !== $b['valor']) {
                 return $b['valor'] <=> $a['valor'];
@@ -369,16 +387,17 @@ class ChallengeScoreboard
         $final = [];
 
         foreach ($sorted as $index => $row) {
-            $assinatura = [$row['chegou'], $row['valor'], $row['alcancado_em']?->getTimestamp()];
+            $assinatura = [$row['chegou'], $row['valor'], $row['meta'], $row['alcancado_em']?->getTimestamp()];
             if ($assinatura !== $anterior) {
                 $posicao = $index + 1;
                 $anterior = $assinatura;
             }
 
-            $elegivel = $desafio->isCorrida() ? $row['chegou'] : $row['valor'] > 0;
+            $elegivel = $desafio->isCorrida() || $desafio->individual() ? $row['chegou'] : $row['valor'] > 0;
             $row['posicao'] = $posicao;
-            $row['pontos'] = $elegivel ? ($tabela[$posicao - 1] ?? 0) : 0;
-            $row['progresso'] = $this->progress($desafio, $row['valor'], $max);
+            // Na individual, toda escola que bate a própria meta leva os pontos da missão (R-72).
+            $row['pontos'] = ! $elegivel ? 0 : ($desafio->individual() ? $desafio->pontos : ($tabela[$posicao - 1] ?? 0));
+            $row['progresso'] = $this->progress($desafio, $row['valor'], $max, $row['meta']);
             $final[] = $row;
         }
 
@@ -390,9 +409,22 @@ class ChallengeScoreboard
         ];
     }
 
-    private function progress(Desafio $desafio, int $valor, int $max): int
+    private function reached(Desafio $desafio, int $valor, ?int $meta): bool
     {
-        $base = $desafio->isCorrida() ? max(1, (int) $desafio->alvo) : $max;
+        if ($desafio->individual()) {
+            return $meta !== null && $valor >= $meta;
+        }
+
+        return $desafio->isCorrida() && $valor >= max(1, (int) $desafio->alvo);
+    }
+
+    private function progress(Desafio $desafio, int $valor, int $max, ?int $meta = null): int
+    {
+        $base = match (true) {
+            $desafio->individual() => max(1, (int) $meta),
+            $desafio->isCorrida() => max(1, (int) $desafio->alvo),
+            default => $max,
+        };
 
         return (int) min(100, round($valor * 100 / $base));
     }
