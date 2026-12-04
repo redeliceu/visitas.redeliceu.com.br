@@ -92,7 +92,7 @@ class LegacyLeadImportService
      *     imported_without_date: int,
      *     imported_without_contact: int,
      *     failed_rows: list<string>,
-     *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null}>,
+     *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>,
      *     raw_value_warnings: list<string>,
      *     unmatched_series: array<string, int>
      * }
@@ -127,7 +127,7 @@ class LegacyLeadImportService
      *     imported_without_date: int,
      *     imported_without_contact: int,
      *     failed_rows: list<string>,
-     *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null}>,
+     *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>,
      *     raw_value_warnings: list<string>,
      *     unmatched_series: array<string, int>
      * }
@@ -215,7 +215,7 @@ class LegacyLeadImportService
                     'responsavel' => $this->cellString($cells['responsavel']),
                     'aluno' => $this->cellString($cells['aluno']),
                     'telefone' => $phone,
-                ]);
+                ], $this->cellString($cells['status']));
             }
         }
 
@@ -272,7 +272,7 @@ class LegacyLeadImportService
                 if ($fillOnly && $row['phones'] === [] && $row['email_key'] === '') {
                     $motivo = 'sem telefone e sem e-mail; não importada na rotina diária para evitar leads duplicadas.';
                     $result['failed_rows'][] = "Linha {$row['row_number']}: {$motivo}";
-                    $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields']);
+                    $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields'], $row['status_name']);
 
                     continue;
                 }
@@ -290,7 +290,7 @@ class LegacyLeadImportService
                 if ($ambiguous) {
                     $motivo = 'o contato corresponde a mais de uma lead; a linha precisa de revisão manual.';
                     $result['failed_rows'][] = "Linha {$row['row_number']}: {$motivo}";
-                    $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields']);
+                    $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields'], $row['status_name']);
 
                     continue;
                 }
@@ -525,7 +525,7 @@ class LegacyLeadImportService
 
                     $motivo = $this->databaseFailure($exception);
                     $result['failed_rows'][] = "Linha {$row['row_number']}: {$motivo}";
-                    $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields']);
+                    $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields'], $row['status_name']);
                 }
             }
 
@@ -552,14 +552,10 @@ class LegacyLeadImportService
     }
 
     /**
-     * Appointments and visits keep phones in 40-character columns; the lead
-     * keeps the full value.
-     */
-    /**
      * @param  array<string, mixed>  $fields
-     * @return array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null}
+     * @return array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}
      */
-    private function failureDetail(int $rowNumber, string $motivo, array $fields): array
+    private function failureDetail(int $rowNumber, string $motivo, array $fields, ?string $status): array
     {
         $text = function (string $key) use ($fields): ?string {
             $value = trim((string) (is_scalar($fields[$key] ?? null) ? $fields[$key] : ''));
@@ -573,9 +569,14 @@ class LegacyLeadImportService
             'responsavel' => $text('responsavel'),
             'aluno' => $text('aluno'),
             'telefone' => $text('telefone'),
+            'status' => $status !== null && trim($status) !== '' ? mb_substr(trim($status), 0, 60) : null,
         ];
     }
 
+    /**
+     * Appointments and visits keep phones in 40-character columns; the lead
+     * keeps the full value.
+     */
     private function fitPhone(?string $phone): ?string
     {
         return $phone === null ? null : mb_substr($phone, 0, 40);

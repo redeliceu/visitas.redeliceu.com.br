@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $erro
  * @property int $criadas
  * @property int $completadas
- * @property list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null}> $linhas_irregulares
+ * @property list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}> $linhas_irregulares
  */
 class PlanilhaSincronizacao extends Model
 {

@@ -315,6 +315,7 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         $this->assertCount(1, $sync->linhas_irregulares);
         $this->assertSame(2, $sync->linhas_irregulares[0]['linha']);
         $this->assertSame('Sem Contato', $sync->linhas_irregulares[0]['aluno']);
+        $this->assertSame('Atendendo', $sync->linhas_irregulares[0]['status']);
         $this->assertStringStartsWith('Sem telefone e sem e-mail', $sync->linhas_irregulares[0]['motivo']);
 
         $other = Unidade::query()->create(['nome' => 'Norte']);
