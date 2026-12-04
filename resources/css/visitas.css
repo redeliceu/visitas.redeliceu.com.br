@@ -4836,6 +4836,17 @@
     color: #1d7a46;
 }
 
+.pp-status {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #eef3f9;
+    color: #36516a;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
 .pp-table .pp-reason {
     color: #a45b00;
     font-weight: 600;

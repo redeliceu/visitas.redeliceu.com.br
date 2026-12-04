@@ -8,6 +8,8 @@ type Linha = {
     responsavel: string | null;
     aluno: string | null;
     telefone: string | null;
+    /** Coluna STATUS da planilha; ausente em sincronizações antigas. */
+    status?: string | null;
 };
 type Sync = {
     unidade_id: number;
@@ -121,6 +123,7 @@ export default function PlanilhaPendencias({
                                         <th>Responsável</th>
                                         <th>Aluno</th>
                                         <th>Telefone</th>
+                                        <th>Status</th>
                                         <th>Motivo</th>
                                     </tr>
                                 </thead>
@@ -140,6 +143,15 @@ export default function PlanilhaPendencias({
                                             </td>
                                             <td data-label="Telefone">
                                                 {linha.telefone ?? '—'}
+                                            </td>
+                                            <td data-label="Status">
+                                                {linha.status ? (
+                                                    <span className="pp-status">
+                                                        {linha.status}
+                                                    </span>
+                                                ) : (
+                                                    '—'
+                                                )}
                                             </td>
                                             <td
                                                 className="pp-reason"
