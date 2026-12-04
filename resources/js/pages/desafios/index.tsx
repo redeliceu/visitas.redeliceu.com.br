@@ -6,7 +6,9 @@ import {
     Gift,
     Rocket,
     Sparkles,
+    Target,
     Trophy,
+    Users,
     Zap,
 } from 'lucide-react';
 import {
@@ -33,11 +35,13 @@ import {
     featuredChallenge,
     formatDate,
     Emoji,
+    goalHits,
     medalColors,
     medalEmojis,
+    ModeChip,
     pointsLabel,
-    pointsTable,
     relativeTime,
+    scoringRule,
     StatusChip,
     useClock,
 } from '@/components/desafios/shared';
@@ -81,9 +85,19 @@ type Props = {
     reactionTotals: Record<string, number>;
     canManage: boolean;
     tipos: Record<string, string>;
+    goals: Goal[];
 };
-type Periodo = 'hoje' | 'semana' | 'mes' | 'datas';
+type Periodo = 'hoje' | 'semana' | 'mes' | 'campanha' | 'datas';
+type Goal = {
+    unidade_id: number;
+    nome: string;
+    semanal: number | null;
+    mensal: number | null;
+    geral: number | null;
+    geral_fim: string | null;
+};
 type NewChallenge = {
+    modo: 'individual' | 'geral';
     tipo: string;
     titulo: string;
     alvo: string;
@@ -91,11 +105,13 @@ type NewChallenge = {
     fim: string;
     pontos: string;
     premio: string;
+    referencia: Periodo;
+    metas: Record<string, string>;
 };
 
 const tipoHints: Record<string, string> = {
     corrida:
-        'Quem chegar primeiro ao número de matrículas vence. Use 1 para "primeira matrícula".',
+        'Quem chegar primeiro ao número de matrículas vence. Use 1 para "quem faz a próxima matrícula".',
     mais_matriculas: 'Vence a unidade com mais matrículas no período.',
     mais_visitas: 'Vence a unidade com mais visitas realizadas no período.',
     melhor_vendedor:
@@ -109,7 +125,10 @@ function isoDate(date: Date): string {
     return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function periodDates(periodo: Periodo): { inicio: string; fim: string } {
+function periodDates(
+    periodo: Periodo,
+    goals: Goal[] = [],
+): { inicio: string; fim: string } {
     const today = new Date();
     const end = new Date(today);
     if (periodo === 'semana') {
@@ -118,8 +137,38 @@ function periodDates(periodo: Periodo): { inicio: string; fim: string } {
     if (periodo === 'mes') {
         end.setMonth(today.getMonth() + 1, 0);
     }
+    if (periodo === 'campanha') {
+        const ends = goals
+            .map((goal) => goal.geral_fim)
+            .filter((fim): fim is string => Boolean(fim))
+            .sort();
+        if (ends.length > 0) {
+            return { inicio: isoDate(today), fim: ends[ends.length - 1] };
+        }
+        end.setMonth(today.getMonth() + 1, 0);
+    }
 
     return { inicio: isoDate(today), fim: isoDate(end) };
+}
+
+/** Meta de cada escola conforme a base escolhida (semanal, mensal ou campanha). */
+function goalsFor(periodo: Periodo, goals: Goal[]): Record<string, string> {
+    const pick = (goal: Goal): number | null =>
+        periodo === 'semana'
+            ? goal.semanal
+            : periodo === 'mes'
+              ? goal.mensal
+              : periodo === 'campanha'
+                ? goal.geral
+                : null;
+
+    return Object.fromEntries(
+        goals.map((goal) => {
+            const meta = pick(goal);
+
+            return [String(goal.unidade_id), meta ? String(meta) : ''];
+        }),
+    );
 }
 
 function isoWeek(date: Date): number {
@@ -137,33 +186,94 @@ function isoWeek(date: Date): number {
 
 function NewChallengeModal({
     tipos,
+    goals,
     onClose,
+    onEditGoals,
 }: {
     tipos: Record<string, string>;
+    goals: Goal[];
     onClose: () => void;
+    onEditGoals: () => void;
 }) {
     const [periodo, setPeriodo] = useState<Periodo>('semana');
     const form = useForm<NewChallenge>({
-        tipo: 'corrida',
+        modo: 'individual',
+        tipo: 'meta_unidade',
         titulo: '',
         alvo: '1',
         ...periodDates('semana'),
         pontos: '3',
         premio: '',
+        referencia: 'semana',
+        metas: goalsFor('semana', goals),
     });
+    const individual = form.data.modo === 'individual';
+    const participants = Object.values(form.data.metas).filter(
+        (meta) => Number(meta) > 0,
+    ).length;
 
     function choosePeriod(next: Periodo) {
         setPeriodo(next);
-        if (next !== 'datas') {
-            const dates = periodDates(next);
-            form.setData((data) => ({ ...data, ...dates }));
-        }
+        form.setData((data) => ({
+            ...data,
+            referencia: next,
+            ...(next !== 'datas' ? periodDates(next, goals) : {}),
+            ...(data.modo === 'individual' && next !== 'datas'
+                ? { metas: goalsFor(next, goals) }
+                : {}),
+        }));
+    }
+
+    function chooseMode(modo: NewChallenge['modo']) {
+        setPeriodo('semana');
+        form.clearErrors();
+        form.setData((data) => ({
+            ...data,
+            modo,
+            tipo: modo === 'individual' ? 'meta_unidade' : 'corrida',
+            alvo: '1',
+            titulo: '',
+            referencia: 'semana',
+            ...periodDates('semana'),
+            metas: goalsFor('semana', goals),
+        }));
+    }
+
+    function nextEnrollmentPreset() {
+        setPeriodo('hoje');
+        form.setData((data) => ({
+            ...data,
+            tipo: 'corrida',
+            alvo: '1',
+            pontos: '1',
+            referencia: 'hoje',
+            titulo: 'Quem faz a próxima matrícula?',
+            ...periodDates('hoje'),
+        }));
     }
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        form.transform((data) => ({
+            ...data,
+            metas: data.modo === 'individual' ? data.metas : undefined,
+        }));
         form.post('/desafios', { onSuccess: onClose });
     }
+
+    const periods: Array<[Periodo, string]> = individual
+        ? [
+              ['semana', 'Meta semanal'],
+              ['mes', 'Meta mensal'],
+              ['campanha', 'Meta geral (campanha)'],
+              ['datas', 'Escolher datas'],
+          ]
+        : [
+              ['hoje', 'Hoje'],
+              ['semana', 'Esta semana'],
+              ['mes', 'Este mês'],
+              ['datas', 'Escolher datas'],
+          ];
 
     return (
         <RecordModal
@@ -174,45 +284,88 @@ function NewChallengeModal({
             submitLabel="Lançar desafio"
             title="Nova missão"
         >
-            <Field error={form.errors.tipo} label="Tipo de desafio">
-                <select
-                    value={form.data.tipo}
-                    onChange={(event) =>
-                        form.setData('tipo', event.target.value)
-                    }
-                >
-                    {Object.entries(tipos).map(([value, label]) => (
-                        <option key={value} value={value}>
-                            {label}
-                        </option>
-                    ))}
-                </select>
-                <small className="mm-hint">{tipoHints[form.data.tipo]}</small>
-            </Field>
-            {form.data.tipo === 'corrida' && (
-                <Field error={form.errors.alvo} label="Meta de matrículas">
-                    <input
-                        min={1}
-                        max={500}
-                        type="number"
-                        value={form.data.alvo}
-                        onChange={(event) =>
-                            form.setData('alvo', event.target.value)
-                        }
-                    />
-                </Field>
-            )}
             <div className="mm-field-group">
-                <span className="mm-field-label">Período</span>
+                <span className="mm-field-label">Formato</span>
+                <div className="mm-mode-picker" role="radiogroup">
+                    <button
+                        aria-checked={individual}
+                        className={individual ? 'active' : ''}
+                        onClick={() => chooseMode('individual')}
+                        role="radio"
+                        type="button"
+                    >
+                        <Target size={18} />
+                        <strong>Individual</strong>
+                        <span>Cada escola contra a própria meta</span>
+                    </button>
+                    <button
+                        aria-checked={!individual}
+                        className={!individual ? 'active' : ''}
+                        onClick={() => chooseMode('geral')}
+                        role="radio"
+                        type="button"
+                    >
+                        <Users size={18} />
+                        <strong>Geral</strong>
+                        <span>Todas as escolas disputam entre si</span>
+                    </button>
+                </div>
+            </div>
+
+            {!individual && (
+                <>
+                    <button
+                        className="mm-preset"
+                        onClick={nextEnrollmentPreset}
+                        type="button"
+                    >
+                        <Zap size={16} /> Quem faz a próxima matrícula?
+                        <small>corrida até 1 · hoje · 1 pt</small>
+                    </button>
+                    <Field error={form.errors.tipo} label="Tipo de desafio">
+                        <select
+                            value={form.data.tipo}
+                            onChange={(event) =>
+                                form.setData('tipo', event.target.value)
+                            }
+                        >
+                            {Object.entries(tipos)
+                                .filter(([value]) => value !== 'meta_unidade')
+                                .map(([value, label]) => (
+                                    <option key={value} value={value}>
+                                        {label}
+                                    </option>
+                                ))}
+                        </select>
+                        <small className="mm-hint">
+                            {tipoHints[form.data.tipo]}
+                        </small>
+                    </Field>
+                    {form.data.tipo === 'corrida' && (
+                        <Field
+                            error={form.errors.alvo}
+                            label="Meta de matrículas"
+                        >
+                            <input
+                                min={1}
+                                max={500}
+                                type="number"
+                                value={form.data.alvo}
+                                onChange={(event) =>
+                                    form.setData('alvo', event.target.value)
+                                }
+                            />
+                        </Field>
+                    )}
+                </>
+            )}
+
+            <div className="mm-field-group">
+                <span className="mm-field-label">
+                    {individual ? 'Meta e período' : 'Período'}
+                </span>
                 <div className="mm-segmented" role="radiogroup">
-                    {(
-                        [
-                            ['hoje', 'Hoje'],
-                            ['semana', 'Esta semana'],
-                            ['mes', 'Este mês'],
-                            ['datas', 'Escolher datas'],
-                        ] as Array<[Periodo, string]>
-                    ).map(([value, label]) => (
+                    {periods.map(([value, label]) => (
                         <button
                             aria-checked={periodo === value}
                             className={periodo === value ? 'active' : ''}
@@ -262,6 +415,62 @@ function NewChallengeModal({
                         </span>
                     )}
             </div>
+
+            {individual && (
+                <div className="mm-field-group">
+                    <span className="mm-field-label">
+                        Meta de matrículas de cada escola
+                    </span>
+                    {goals.length === 0 ? (
+                        <small className="mm-hint">
+                            Não há escolas ativas.
+                        </small>
+                    ) : (
+                        <ul className="mm-goal-list">
+                            {goals.map((goal) => (
+                                <li key={goal.unidade_id}>
+                                    <span>{goal.nome}</span>
+                                    <input
+                                        aria-label={`Meta de ${goal.nome}`}
+                                        min={0}
+                                        max={100000}
+                                        placeholder="—"
+                                        type="number"
+                                        value={
+                                            form.data.metas[
+                                                String(goal.unidade_id)
+                                            ] ?? ''
+                                        }
+                                        onChange={(event) =>
+                                            form.setData('metas', {
+                                                ...form.data.metas,
+                                                [String(goal.unidade_id)]:
+                                                    event.target.value,
+                                            })
+                                        }
+                                    />
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <small className="mm-hint">
+                        Preenchida com as metas cadastradas; ajuste se precisar.
+                        Em branco, a escola fica fora desta missão.{' '}
+                        {participants} de {goals.length} participam.
+                    </small>
+                    <button
+                        className="mm-link"
+                        onClick={onEditGoals}
+                        type="button"
+                    >
+                        <Target size={13} /> Editar metas das escolas
+                    </button>
+                    {form.errors.metas && (
+                        <span className="field-error">{form.errors.metas}</span>
+                    )}
+                </div>
+            )}
+
             <div className="mm-field-group">
                 <span className="mm-field-label">Vale quantos pontos?</span>
                 <div className="mm-segmented" role="radiogroup">
@@ -285,7 +494,9 @@ function NewChallengeModal({
                     ))}
                 </div>
                 <small className="mm-hint">
-                    1 pt: só o 1º lugar. 3 pts: 3/2/1. 5 pts: 5/3/1.
+                    {individual
+                        ? `Cada escola que bater a própria meta leva ${form.data.pontos} ${form.data.pontos === '1' ? 'ponto' : 'pontos'}.`
+                        : '1 pt: só o 1º lugar. 3 pts: 3/2/1. 5 pts: 5/3/1.'}
                 </small>
             </div>
             <Field error={form.errors.titulo} label="Nome (opcional)">
@@ -309,9 +520,125 @@ function NewChallengeModal({
                 />
             </Field>
             <p className="mm-hint">
-                Participam todas as unidades ativas. Depois de lançado, as
-                regras não mudam; o master só pode cancelar.
+                {individual
+                    ? 'Participam as escolas ativas com meta. '
+                    : 'Participam todas as unidades ativas. '}
+                Depois de lançado, as regras não mudam; o master só pode
+                cancelar.
             </p>
+        </RecordModal>
+    );
+}
+
+type GoalsForm = {
+    metas: Array<{ unidade_id: number; semanal: string; mensal: string }>;
+};
+
+function GoalsModal({
+    goals,
+    onClose,
+}: {
+    goals: Goal[];
+    onClose: () => void;
+}) {
+    const form = useForm<GoalsForm>({
+        metas: goals.map((goal) => ({
+            unidade_id: goal.unidade_id,
+            semanal: goal.semanal ? String(goal.semanal) : '',
+            mensal: goal.mensal ? String(goal.mensal) : '',
+        })),
+    });
+
+    function update(index: number, field: 'semanal' | 'mensal', value: string) {
+        form.setData(
+            'metas',
+            form.data.metas.map((row, i) =>
+                i === index ? { ...row, [field]: value } : row,
+            ),
+        );
+    }
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        form.put('/desafios/metas', {
+            preserveScroll: true,
+            onSuccess: onClose,
+        });
+    }
+
+    const firstError = Object.values(form.errors)[0];
+
+    return (
+        <RecordModal
+            className="mm-modal"
+            onClose={onClose}
+            onSubmit={submit}
+            processing={form.processing}
+            submitLabel="Salvar metas"
+            title="Metas das escolas"
+        >
+            <p className="mm-hint">
+                Metas de matrículas usadas nas missões individuais. A meta geral
+                vem da campanha vigente de cada escola (tela Campanhas). Mudar
+                aqui não altera missões já lançadas.
+            </p>
+            <table className="mm-goal-table">
+                <thead>
+                    <tr>
+                        <th>Escola</th>
+                        <th>Semanal</th>
+                        <th>Mensal</th>
+                        <th>Geral</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {goals.map((goal, index) => (
+                        <tr key={goal.unidade_id}>
+                            <td>{goal.nome}</td>
+                            <td>
+                                <input
+                                    aria-label={`Meta semanal de ${goal.nome}`}
+                                    min={0}
+                                    max={100000}
+                                    placeholder="—"
+                                    type="number"
+                                    value={
+                                        form.data.metas[index]?.semanal ?? ''
+                                    }
+                                    onChange={(event) =>
+                                        update(
+                                            index,
+                                            'semanal',
+                                            event.target.value,
+                                        )
+                                    }
+                                />
+                            </td>
+                            <td>
+                                <input
+                                    aria-label={`Meta mensal de ${goal.nome}`}
+                                    min={0}
+                                    max={100000}
+                                    placeholder="—"
+                                    type="number"
+                                    value={form.data.metas[index]?.mensal ?? ''}
+                                    onChange={(event) =>
+                                        update(
+                                            index,
+                                            'mensal',
+                                            event.target.value,
+                                        )
+                                    }
+                                />
+                            </td>
+                            <td className="mm-goal-campaign">
+                                {goal.geral ?? '—'}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            {firstError && <span className="field-error">{firstError}</span>}
         </RecordModal>
     );
 }
@@ -348,12 +675,12 @@ function PrizeCard({ challenge }: { challenge: Challenge | null }) {
             <h2>
                 {challenge?.premio ??
                     (challenge && challenge.tipo !== 'melhor_vendedor'
-                        ? `${challenge.pontos} ${challenge.pontos === 1 ? 'ponto' : 'pontos'} no ranking`
+                        ? `${challenge.pontos} ${challenge.pontos === 1 ? 'ponto' : 'pontos'} ${challenge.modo === 'individual' ? 'por meta batida' : 'no ranking'}`
                         : 'Destaque da rede')}
             </h2>
             <p>
                 {challenge
-                    ? `${pointsTable(challenge.pontos)}. Resultado oficial 24 h depois do fim, após a conferência.`
+                    ? `${scoringRule(challenge)}. Resultado oficial 24 h depois do fim, após a conferência.`
                     : 'Quando uma missão estiver no ar, o prêmio e o tempo restante aparecem aqui.'}
             </p>
             <strong className="mm-turbo-clock">{time}</strong>
@@ -376,8 +703,10 @@ export default function DesafiosIndex({
     reactionTotals,
     canManage,
     tipos,
+    goals,
 }: Props) {
     const [creating, setCreating] = useState(false);
+    const [editingGoals, setEditingGoals] = useState(false);
     usePoll(60000, {
         only: [
             'challenges',
@@ -424,12 +753,21 @@ export default function DesafiosIndex({
             .filter(
                 (challenge) =>
                     challenge.status === 'ativo' &&
+                    challenge.modo === 'geral' &&
                     challenge.rows[0]?.valor > 0,
             )
             .map((challenge) => ({
                 tag: 'LIDERANÇA',
                 text: `${challenge.rows[0].rotulo.split(' · ')[0]} lidera ${challenge.titulo}`,
             })),
+        ...challenges
+            .filter((challenge) => challenge.status === 'ativo')
+            .flatMap((challenge) =>
+                goalHits(challenge).map((row) => ({
+                    tag: 'META BATIDA',
+                    text: `${row.rotulo} bateu a meta de ${row.meta} · ${challenge.titulo}`,
+                })),
+            ),
         ...(ranking[0]?.pontos > 0
             ? [
                   {
@@ -439,6 +777,21 @@ export default function DesafiosIndex({
               ]
             : []),
         ...finished.slice(0, 2).flatMap((challenge) => {
+            if (challenge.modo === 'individual') {
+                const hits = goalHits(challenge);
+
+                return hits.length > 0
+                    ? [
+                          {
+                              tag: 'VITÓRIA',
+                              text:
+                                  hits.length === 1
+                                      ? `${hits[0].rotulo} bateu a meta em ${challenge.titulo}`
+                                      : `${hits.length} escolas bateram a meta em ${challenge.titulo}`,
+                          },
+                      ]
+                    : [];
+            }
             const winner = challenge.rows.find(
                 (row) => row.posicao === 1 && row.pontos > 0,
             );
@@ -503,9 +856,11 @@ export default function DesafiosIndex({
                                             Em destaque:{' '}
                                             <strong>{featured.titulo}</strong> ·{' '}
                                             {pointsLabel(featured)}.{' '}
-                                            {featured.tipo === 'corrida'
-                                                ? 'Primeira unidade a pousar na Lua leva a missão.'
-                                                : 'Cada matrícula é combustível.'}
+                                            {featured.modo === 'individual'
+                                                ? 'Cada escola voa rumo à própria meta.'
+                                                : featured.tipo === 'corrida'
+                                                  ? 'Primeira unidade a pousar na Lua leva a missão.'
+                                                  : 'Cada matrícula é combustível.'}
                                         </>
                                     ) : (
                                         'Cada matrícula é combustível. Primeira unidade a pousar na Lua leva a missão.'
@@ -515,15 +870,27 @@ export default function DesafiosIndex({
                             <div className="mm-hero-side">
                                 <ClockBlocks challenge={featured} />
                                 {canManage && (
-                                    <motion.button
-                                        className="mm-btn-gold"
-                                        onClick={() => setCreating(true)}
-                                        type="button"
-                                        whileHover={{ y: -2 }}
-                                        whileTap={{ scale: 0.96 }}
-                                    >
-                                        <Rocket size={18} /> Nova missão
-                                    </motion.button>
+                                    <div className="mm-hero-actions">
+                                        <motion.button
+                                            className="mm-btn-gold"
+                                            onClick={() => setCreating(true)}
+                                            type="button"
+                                            whileHover={{ y: -2 }}
+                                            whileTap={{ scale: 0.96 }}
+                                        >
+                                            <Rocket size={18} /> Nova missão
+                                        </motion.button>
+                                        <button
+                                            className="mm-btn-ghost"
+                                            onClick={() =>
+                                                setEditingGoals(true)
+                                            }
+                                            type="button"
+                                        >
+                                            <Target size={16} /> Metas das
+                                            escolas
+                                        </button>
+                                    </div>
                                 )}
                             </div>
                         </section>
@@ -787,6 +1154,9 @@ export default function DesafiosIndex({
                                                     <strong>
                                                         {challenge.titulo}
                                                     </strong>
+                                                    <ModeChip
+                                                        modo={challenge.modo}
+                                                    />
                                                     <StatusChip
                                                         status={
                                                             challenge.status
@@ -841,7 +1211,9 @@ export default function DesafiosIndex({
                                                                 />
                                                             </span>
                                                             <strong>
-                                                                {row.valor}
+                                                                {row.meta
+                                                                    ? `${row.valor}/${row.meta}`
+                                                                    : row.valor}
                                                             </strong>
                                                         </span>
                                                     ))}
@@ -924,6 +1296,19 @@ export default function DesafiosIndex({
                                                             row.posicao === 1 &&
                                                             row.pontos > 0,
                                                     );
+                                                const hits =
+                                                    goalHits(challenge);
+                                                const result =
+                                                    challenge.modo ===
+                                                    'individual'
+                                                        ? hits.length > 0
+                                                            ? `${hits.length} ${hits.length === 1 ? 'escola bateu' : 'escolas bateram'} a meta`
+                                                            : 'Ninguém bateu a meta'
+                                                        : winner
+                                                          ? winner.rotulo.split(
+                                                                ' · ',
+                                                            )[0]
+                                                          : 'Sem vencedor';
 
                                                 return (
                                                     <li key={challenge.id}>
@@ -940,11 +1325,7 @@ export default function DesafiosIndex({
                                                                     name="trophy"
                                                                     size={16}
                                                                 />{' '}
-                                                                {winner
-                                                                    ? winner.rotulo.split(
-                                                                          ' · ',
-                                                                      )[0]
-                                                                    : 'Sem vencedor'}
+                                                                {result}
                                                             </small>
                                                         </a>
                                                         {winner && (
@@ -987,8 +1368,19 @@ export default function DesafiosIndex({
                 </AnimatePresence>
                 {creating && (
                     <NewChallengeModal
+                        goals={goals}
                         onClose={() => setCreating(false)}
+                        onEditGoals={() => {
+                            setCreating(false);
+                            setEditingGoals(true);
+                        }}
                         tipos={tipos}
+                    />
+                )}
+                {editingGoals && (
+                    <GoalsModal
+                        goals={goals}
+                        onClose={() => setEditingGoals(false)}
                     />
                 )}
             </MotionConfig>

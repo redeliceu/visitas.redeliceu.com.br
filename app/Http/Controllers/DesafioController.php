@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Campanha;
 use App\Models\Desafio;
 use App\Models\DesafioComentario;
 use App\Models\DesafioReacao;
@@ -32,6 +33,7 @@ use Inertia\Response;
 class DesafioController extends Controller
 {
     public const TITULOS = [
+        Desafio::TIPO_META_UNIDADE => 'Meta da escola',
         Desafio::TIPO_CORRIDA => 'Corrida até a Lua',
         Desafio::TIPO_MAIS_MATRICULAS => 'Mais matrículas',
         Desafio::TIPO_MAIS_VISITAS => 'Mais visitas',
@@ -103,6 +105,7 @@ class DesafioController extends Controller
             'reactionTotals' => $this->reactionTotals($open->concat($closed)->modelKeys()),
             'canManage' => $user->isMaster(),
             'tipos' => self::TITULOS,
+            'goals' => $user->isMaster() ? $this->goals($now) : [],
         ]);
     }
 
@@ -148,9 +151,13 @@ class DesafioController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $user = $this->user($request);
+        $individual = $request->input('tipo') === Desafio::TIPO_META_UNIDADE;
         $data = $request->validate([
             'tipo' => ['required', Rule::in(Desafio::TIPOS)],
             'titulo' => ['nullable', 'string', 'max:120'],
+            'referencia' => ['nullable', Rule::in(['hoje', 'semana', 'mes', 'campanha', 'datas'])],
+            'metas' => [Rule::requiredIf($individual), 'nullable', 'array'],
+            'metas.*' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'alvo' => [Rule::requiredIf($request->input('tipo') === Desafio::TIPO_CORRIDA), 'nullable', 'integer', 'min:1', 'max:500'],
             'inicio' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'fim' => ['required', 'date_format:Y-m-d', 'after_or_equal:inicio'],
@@ -160,11 +167,29 @@ class DesafioController extends Controller
             'inicio.after_or_equal' => 'O desafio não pode começar no passado.',
             'fim.after_or_equal' => 'O fim precisa ser igual ou depois do início.',
             'alvo.required' => 'Informe quantas matrículas a corrida exige.',
+            'metas.required' => 'Informe a meta de pelo menos uma escola.',
+            'metas.*.integer' => 'A meta precisa ser um número inteiro.',
         ]);
 
         $unitIds = Unidade::query()->where('ativo', true)->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all();
         if ($unitIds === []) {
             return back()->withErrors(['tipo' => 'Não há unidades ativas para participar.']);
+        }
+
+        // Missão individual: participam só as escolas ativas com meta informada (R-70).
+        $metas = null;
+        if ($individual) {
+            $metas = [];
+            foreach ($unitIds as $unitId) {
+                $meta = (int) ($data['metas'][$unitId] ?? 0);
+                if ($meta > 0) {
+                    $metas[$unitId] = $meta;
+                }
+            }
+            if ($metas === []) {
+                return back()->withErrors(['metas' => 'Informe a meta de pelo menos uma escola.']);
+            }
+            $unitIds = array_map('intval', array_keys($metas));
         }
 
         // Começa na hora da criação quando o início é hoje: nada anterior conta.
@@ -177,7 +202,16 @@ class DesafioController extends Controller
         $alvo = $tipo === Desafio::TIPO_CORRIDA ? (int) $data['alvo'] : null;
         $titulo = trim((string) ($data['titulo'] ?? ''));
         if ($titulo === '') {
-            $titulo = $alvo === 1 ? 'Primeira matrícula' : self::TITULOS[$tipo].($alvo ? " ({$alvo} matrículas)" : '');
+            $titulo = match (true) {
+                $individual => [
+                    'hoje' => 'Meta do dia',
+                    'semana' => 'Meta da semana',
+                    'mes' => 'Meta do mês',
+                    'campanha' => 'Meta da campanha',
+                ][$data['referencia'] ?? ''] ?? 'Meta da escola',
+                $alvo === 1 => 'Primeira matrícula',
+                default => self::TITULOS[$tipo].($alvo ? " ({$alvo} matrículas)" : ''),
+            };
         }
 
         $desafio = Desafio::query()->create([
@@ -189,10 +223,37 @@ class DesafioController extends Controller
             'pontos' => (int) $data['pontos'],
             'premio' => $data['premio'] ?? null,
             'unidade_ids' => $unitIds,
+            'metas' => $metas,
             'criado_por' => $user->id,
         ]);
 
         return redirect()->route('desafios.show', $desafio)->with('success', 'Desafio lançado! Contagem regressiva iniciada.');
+    }
+
+    /**
+     * Metas semanal e mensal de cada escola, base das missões individuais (D-044).
+     * Mudar a meta aqui não altera missões já lançadas (R-71).
+     */
+    public function updateGoals(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'metas' => ['required', 'array'],
+            'metas.*.unidade_id' => ['required', 'integer', 'exists:unidades,id'],
+            'metas.*.semanal' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            'metas.*.mensal' => ['nullable', 'integer', 'min:0', 'max:100000'],
+        ], [
+            'metas.*.semanal.integer' => 'A meta semanal precisa ser um número inteiro.',
+            'metas.*.mensal.integer' => 'A meta mensal precisa ser um número inteiro.',
+        ]);
+
+        foreach ($data['metas'] as $goal) {
+            Unidade::query()->whereKey($goal['unidade_id'])->update([
+                'meta_semanal' => ($goal['semanal'] ?? null) ?: null,
+                'meta_mensal' => ($goal['mensal'] ?? null) ?: null,
+            ]);
+        }
+
+        return back()->with('success', 'Metas das escolas salvas.');
     }
 
     public function cancel(Desafio $desafio): RedirectResponse
@@ -289,6 +350,7 @@ class DesafioController extends Controller
             'id' => $desafio->id,
             'titulo' => $desafio->titulo,
             'tipo' => $desafio->tipo,
+            'modo' => $desafio->individual() ? 'individual' : 'geral',
             'alvo' => $desafio->alvo,
             'pontos' => $desafio->pontos,
             'premio' => $desafio->premio,
@@ -304,6 +366,7 @@ class DesafioController extends Controller
                 'key' => $row['key'],
                 'unidade_id' => $row['unidade_id'],
                 'rotulo' => $row['rotulo'],
+                'meta' => $row['meta'],
                 'valor' => $row['valor'],
                 'posicao' => $row['posicao'],
                 'pontos' => $row['pontos'],
@@ -427,6 +490,39 @@ class DesafioController extends Controller
         }
 
         return $crew;
+    }
+
+    /**
+     * Metas de cada escola ativa para preencher a missão individual: semanal e
+     * mensal do cadastro; geral da campanha vigente da escola.
+     *
+     * @return list<array{unidade_id: int, nome: string, semanal: int|null, mensal: int|null, geral: int|null, geral_fim: string|null}>
+     */
+    private function goals(CarbonImmutable $now): array
+    {
+        $units = Unidade::query()->where('ativo', true)->orderBy('nome')->get(['id', 'nome', 'meta_semanal', 'meta_mensal']);
+        $today = $now->toDateString();
+        $campaigns = Campanha::query()
+            ->whereIn('unidade_id', $units->modelKeys())
+            ->whereDate('inicio', '<=', $today)
+            ->whereDate('fim', '>=', $today)
+            ->orderByDesc('inicio')
+            ->get(['id', 'unidade_id', 'inicio', 'fim', 'meta'])
+            ->unique('unidade_id')
+            ->keyBy('unidade_id');
+
+        return array_values($units->map(function (Unidade $unit) use ($campaigns): array {
+            $campaign = $campaigns->get($unit->id);
+
+            return [
+                'unidade_id' => $unit->id,
+                'nome' => $unit->nome,
+                'semanal' => $unit->meta_semanal,
+                'mensal' => $unit->meta_mensal,
+                'geral' => $campaign?->meta,
+                'geral_fim' => $campaign?->fim?->toDateString(),
+            ];
+        })->all());
     }
 
     /**

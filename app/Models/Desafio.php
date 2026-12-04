@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property int $pontos
  * @property string|null $premio
  * @property array<int, int> $unidade_ids
+ * @property array<int, int>|null $metas
  * @property Carbon|null $terminou_em
  * @property Carbon|null $congelado_em
  * @property Carbon|null $cancelado_em
@@ -33,7 +34,11 @@ class Desafio extends Model
 
     public const TIPO_MELHOR_VENDEDOR = 'melhor_vendedor';
 
+    /** Missão individual: cada escola persegue a própria meta (D-044). */
+    public const TIPO_META_UNIDADE = 'meta_unidade';
+
     public const TIPOS = [
+        self::TIPO_META_UNIDADE,
         self::TIPO_CORRIDA,
         self::TIPO_MAIS_MATRICULAS,
         self::TIPO_MAIS_VISITAS,
@@ -71,6 +76,7 @@ class Desafio extends Model
         'pontos',
         'premio',
         'unidade_ids',
+        'metas',
         'terminou_em',
         'congelado_em',
         'cancelado_em',
@@ -85,6 +91,7 @@ class Desafio extends Model
             'fim' => 'datetime',
             'pontos' => 'integer',
             'unidade_ids' => 'array',
+            'metas' => 'array',
             'terminou_em' => 'datetime',
             'congelado_em' => 'datetime',
             'cancelado_em' => 'datetime',
@@ -94,6 +101,24 @@ class Desafio extends Model
     public function isCorrida(): bool
     {
         return $this->tipo === self::TIPO_CORRIDA;
+    }
+
+    /** Missão individual: cada escola contra a própria meta (D-044). */
+    public function individual(): bool
+    {
+        return $this->tipo === self::TIPO_META_UNIDADE;
+    }
+
+    /** Meta da escola na missão individual; null nas missões gerais. */
+    public function metaDe(?int $unitId): ?int
+    {
+        if (! $this->individual() || $unitId === null) {
+            return null;
+        }
+
+        $meta = $this->metas[$unitId] ?? 0;
+
+        return $meta > 0 ? $meta : null;
     }
 
     public function contaVisitas(): bool

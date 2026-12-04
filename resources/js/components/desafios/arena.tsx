@@ -10,6 +10,7 @@ import {
     Emoji,
     clockTarget,
     formatDateTime,
+    goalHits,
     laneColors,
     reactionStyles,
     singular,
@@ -343,6 +344,7 @@ export function RaceTrack({
     const rows = limit ? challenge.rows.slice(0, limit) : challenge.rows;
     const boosts = useBoosts(challenge.rows, challenge.unidade);
     const isRace = challenge.tipo === 'corrida';
+    const individual = challenge.modo === 'individual';
     const bySeller = challenge.tipo === 'melhor_vendedor';
     const colorIndex = useMemo(() => {
         const sorted = [...challenge.rows].map((row) => row.key).sort();
@@ -361,9 +363,11 @@ export function RaceTrack({
                 <div className="mm-race-end">
                     <span>
                         Lua ·{' '}
-                        {isRace
-                            ? `meta de ${challenge.alvo} ${challenge.alvo === 1 ? 'matrícula' : 'matrículas'}`
-                            : `quem tiver mais ${challenge.unidade}`}
+                        {individual
+                            ? 'a meta de cada escola'
+                            : isRace
+                              ? `meta de ${challenge.alvo} ${challenge.alvo === 1 ? 'matrícula' : 'matrículas'}`
+                              : `quem tiver mais ${challenge.unidade}`}
                     </span>
                     <Moon />
                 </div>
@@ -410,11 +414,15 @@ export function RaceTrack({
                                     <span>
                                         {bySeller
                                             ? sub
-                                            : crew
-                                              ? `${crew} ${crew === 1 ? 'tripulante' : 'tripulantes'}`
-                                              : row.pontos > 0
-                                                ? `+${row.pontos} pts`
-                                                : ' '}
+                                            : individual && row.meta
+                                              ? row.chegou
+                                                  ? `meta batida · +${challenge.pontos} pts`
+                                                  : `faltam ${row.meta - row.valor}`
+                                              : crew
+                                                ? `${crew} ${crew === 1 ? 'tripulante' : 'tripulantes'}`
+                                                : row.pontos > 0
+                                                  ? `+${row.pontos} pts`
+                                                  : ' '}
                                     </span>
                                 </span>
                                 <span className="mm-rail">
@@ -552,13 +560,13 @@ export function RaceTrack({
                                 </span>
                                 <span className="mm-lane-score">
                                     <strong>
-                                        {isRace
+                                        {isRace || individual
                                             ? `${Math.round(pct)}%`
                                             : row.valor}
                                     </strong>
                                     <span>
-                                        {isRace
-                                            ? `${row.valor} de ${challenge.alvo}`
+                                        {isRace || individual
+                                            ? `${row.valor} de ${individual ? row.meta : challenge.alvo}`
                                             : row.valor === 1
                                               ? singular(challenge.unidade)
                                               : challenge.unidade}
@@ -837,6 +845,7 @@ export function VictoryOverlay({
         .slice(0, 2);
     const bySeller = challenge.tipo === 'melhor_vendedor';
     const name = bySeller ? winner?.rotulo.split(' · ')[0] : winner?.rotulo;
+    const hits = goalHits(challenge);
 
     useEffect(() => {
         launchConfetti();
@@ -943,9 +952,13 @@ export function VictoryOverlay({
                         },
                     }}
                 >
-                    {challenge.tipo === 'corrida'
-                        ? `${name} pousou na Lua!`
-                        : `${name} venceu!`}
+                    {challenge.modo === 'individual'
+                        ? hits.length > 1
+                            ? `${hits.length} escolas bateram a meta!`
+                            : `${name} bateu a meta!`
+                        : challenge.tipo === 'corrida'
+                          ? `${name} pousou na Lua!`
+                          : `${name} venceu!`}
                 </motion.h1>
                 <motion.p className="mm-victory-sub" {...slide(0.8)}>
                     {challenge.titulo}
@@ -968,7 +981,11 @@ export function VictoryOverlay({
                     <motion.div className="mm-victory-chips" {...slide(1)}>
                         {others.map((row) => (
                             <span key={row.key}>
-                                <strong>{row.posicao}º lugar</strong>{' '}
+                                <strong>
+                                    {challenge.modo === 'individual'
+                                        ? 'Meta batida'
+                                        : `${row.posicao}º lugar`}
+                                </strong>{' '}
                                 {bySeller
                                     ? row.rotulo.split(' · ')[0]
                                     : row.rotulo}{' '}

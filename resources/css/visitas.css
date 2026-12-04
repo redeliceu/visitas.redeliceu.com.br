@@ -4105,3 +4105,166 @@
         animation: none;
     }
 }
+
+/* Missões individuais x gerais (D-044) */
+.mm-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+.mm-mode-individual {
+    background: rgba(143, 211, 193, 0.14);
+    color: #8fd3c1;
+    border: 1px solid rgba(143, 211, 193, 0.35);
+}
+
+.mm-mode-geral {
+    background: rgba(201, 220, 255, 0.1);
+    color: #c9dcff;
+    border: 1px solid rgba(201, 220, 255, 0.3);
+}
+
+.mm-mission-head {
+    flex-wrap: wrap;
+}
+
+.mm-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.mm-mode-picker {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.mm-mode-picker button {
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid #c9dcff;
+    background: #ffffff;
+    color: #15334f;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        border-color 0.15s,
+        box-shadow 0.15s;
+}
+
+.mm-mode-picker button span {
+    font-size: 0.8rem;
+    color: #58718d;
+}
+
+.mm-mode-picker button.active {
+    border-color: #15334f;
+    box-shadow: 0 0 0 2px #15334f inset;
+    background: #f3f8ff;
+}
+
+.mm-preset {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    border: 1px dashed #f2b632;
+    background: #fff8e6;
+    color: #15334f;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.mm-preset small {
+    margin-left: auto;
+    font-weight: 400;
+    color: #8a6a1d;
+}
+
+.mm-goal-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.mm-goal-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    border: 1px solid #e1ebf7;
+    border-radius: 10px;
+    background: #f8fbff;
+    font-size: 0.85rem;
+    color: #15334f;
+}
+
+.mm-goal-list input,
+.mm-goal-table input {
+    width: 76px;
+    text-align: right;
+}
+
+.mm-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #2f7fc1;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.mm-goal-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+    color: #15334f;
+}
+
+.mm-goal-table th {
+    padding: 6px 8px;
+    text-align: left;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    color: #58718d;
+    border-bottom: 1px solid #e1ebf7;
+}
+
+.mm-goal-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid #f0f5fb;
+}
+
+.mm-goal-campaign {
+    color: #58718d;
+    text-align: right;
+}
+
+@media (max-width: 560px) {
+    .mm-mode-picker {
+        grid-template-columns: 1fr;
+    }
+}

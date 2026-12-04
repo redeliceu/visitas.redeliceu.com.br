@@ -28,7 +28,8 @@ class MonthlyRanking
                 ->whereNull('cancelado_em')
                 ->whereBetween('congelado_em', [$start, $end])
                 ->where('tipo', '!=', Desafio::TIPO_MELHOR_VENDEDOR))
-            ->get(['unidade_id', 'posicao', 'pontos']);
+            ->with('desafio:id,tipo')
+            ->get(['desafio_id', 'unidade_id', 'posicao', 'pontos']);
 
         $byUnit = $results->groupBy('unidade_id');
         $rows = Unidade::query()
@@ -40,7 +41,10 @@ class MonthlyRanking
                 'unidade_id' => $unit->id,
                 'nome' => $unit->nome,
                 'pontos' => (int) $byUnit->get($unit->id, collect())->sum('pontos'),
-                'vitorias' => $byUnit->get($unit->id, collect())->where('posicao', 1)->where('pontos', '>', 0)->count(),
+                // Vitória: 1º lugar numa missão geral ou meta batida numa individual (R-72).
+                'vitorias' => $byUnit->get($unit->id, collect())
+                    ->filter(fn (DesafioResultado $r): bool => $r->pontos > 0 && ($r->posicao === 1 || $r->desafio?->individual() === true))
+                    ->count(),
             ])
             ->sort(fn (array $a, array $b): int => [$b['pontos'], $b['vitorias'], $a['nome']] <=> [$a['pontos'], $a['vitorias'], $b['nome']])
             ->values();

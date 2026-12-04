@@ -23,9 +23,10 @@ import {
     Emoji,
     formatDate,
     formatDateTime,
+    ModeChip,
     pointsLabel,
-    pointsTable,
     relativeTime,
+    scoringRule,
     singular,
     StatusChip,
 } from '@/components/desafios/shared';
@@ -75,6 +76,8 @@ const descarteLabels: Record<string, string> = {
 };
 
 const tipoRegras: Record<Challenge['tipo'], string> = {
+    meta_unidade:
+        'Missão individual: cada escola persegue a própria meta de matrículas. Toda escola que bater a meta no período leva os pontos.',
     corrida:
         'Vence quem chegar primeiro à meta de matrículas. Empate no número vai para quem chegou antes.',
     mais_matriculas:
@@ -157,6 +160,7 @@ export default function DesafioShow({
                                 <p>{tipoRegras[challenge.tipo]}</p>
                                 <span className="mm-race-note">
                                     <StatusChip status={challenge.status} />
+                                    <ModeChip modo={challenge.modo} />
                                     {challenge.oficial
                                         ? 'Resultado oficial e congelado.'
                                         : challenge.status === 'em_apuracao'
@@ -192,9 +196,11 @@ export default function DesafioShow({
                             footer={
                                 <span className="mm-race-note">
                                     Órbitas a cada 25% do caminho.{' '}
-                                    {challenge.tipo === 'corrida'
-                                        ? `A Lua é a meta de ${challenge.alvo} ${challenge.alvo === 1 ? 'matrícula' : 'matrículas'}.`
-                                        : `A Lua é o líder em ${challenge.unidade}.`}
+                                    {challenge.modo === 'individual'
+                                        ? 'A Lua é a meta de cada escola.'
+                                        : challenge.tipo === 'corrida'
+                                          ? `A Lua é a meta de ${challenge.alvo} ${challenge.alvo === 1 ? 'matrícula' : 'matrículas'}.`
+                                          : `A Lua é o líder em ${challenge.unidade}.`}
                                 </span>
                             }
                         />
@@ -214,14 +220,12 @@ export default function DesafioShow({
                                     {challenge.premio ??
                                         (challenge.tipo === 'melhor_vendedor'
                                             ? 'Destaque da rede'
-                                            : `${challenge.pontos} ${challenge.pontos === 1 ? 'ponto' : 'pontos'} no ranking`)}
+                                            : `${challenge.pontos} ${challenge.pontos === 1 ? 'ponto' : 'pontos'} ${challenge.modo === 'individual' ? 'por meta batida' : 'no ranking'}`)}
                                 </h2>
                                 <p>
-                                    {challenge.tipo === 'melhor_vendedor'
-                                        ? 'Não soma pontos para a unidade.'
-                                        : `${pointsTable(challenge.pontos)}.`}{' '}
-                                    O resultado fica oficial 24 h depois do fim,
-                                    após a conferência.
+                                    {scoringRule(challenge)}. O resultado fica
+                                    oficial 24 h depois do fim, após a
+                                    conferência.
                                 </p>
                             </section>
 

@@ -81,6 +81,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     });
     Route::middleware('role:master')->group(function () {
         Route::post('/desafios', [DesafioController::class, 'store'])->name('desafios.store');
+        Route::put('/desafios/metas', [DesafioController::class, 'updateGoals'])->name('desafios.metas.update');
         Route::post('/desafios/{desafio}/cancelar', [DesafioController::class, 'cancel'])->name('desafios.cancel');
     });
     Route::middleware('role:master')->prefix('admin')->name('admin.')->group(function () {
