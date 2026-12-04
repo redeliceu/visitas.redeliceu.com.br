@@ -12,6 +12,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DesafioController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\LeadFollowUpController;
+use App\Http\Controllers\PlanilhaPendenciaController;
 use App\Http\Controllers\RelatorioController;
 use App\Http\Controllers\TurmaController;
 use App\Http\Controllers\VendedorController;
@@ -59,6 +60,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/turmas/{turma}', [TurmaController::class, 'show'])->name('turmas.show');
     Route::get('/vendedores', [VendedorController::class, 'index'])->name('vendedores.index');
     Route::get('/painel-vendas', [VendedorController::class, 'sales'])->name('painel-vendas');
+    Route::get('/planilha/pendencias', [PlanilhaPendenciaController::class, 'index'])->name('planilha.pendencias');
     Route::get('/desafios', [DesafioController::class, 'index'])->name('desafios.index');
     Route::get('/desafios/{desafio}', [DesafioController::class, 'show'])->whereNumber('desafio')->name('desafios.show');
     Route::post('/desafios/{desafio}/comentarios', [DesafioController::class, 'comment'])

@@ -6,6 +6,7 @@ use App\Models\Agendamento;
 use App\Models\Lead;
 use App\Models\LeadHistory;
 use App\Models\LeadStatus;
+use App\Models\PlanilhaSincronizacao;
 use App\Models\Serie;
 use App\Models\Unidade;
 use App\Models\User;
@@ -294,6 +295,78 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         $this->assertSame(['Pedro de Souza'], Lead::query()->pluck('aluno')->all());
         $report = Storage::disk('local')->get(Storage::disk('local')->files('importacoes-planilhas')[0]);
         $this->assertStringContainsString('Linha 2: sem telefone e sem e-mail', (string) $report);
+    }
+
+    public function test_rows_left_out_are_stored_and_shown_to_the_units_team(): void
+    {
+        $this->sheetRows = [
+            $this->row(['Celular 1 Responsável (Mãe)' => '', 'Nome do Aluno' => 'Sem Contato', 'Nome Responsável' => 'Ana']),
+            $this->row(),
+        ];
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $sync = PlanilhaSincronizacao::query()->sole();
+        $this->assertSame($this->unit->id, $sync->unidade_id);
+        $this->assertSame(PlanilhaSincronizacao::SITUACAO_OK, $sync->situacao);
+        $this->assertSame(1, $sync->criadas);
+        $this->assertCount(1, $sync->linhas_irregulares);
+        $this->assertSame(2, $sync->linhas_irregulares[0]['linha']);
+        $this->assertSame('Sem Contato', $sync->linhas_irregulares[0]['aluno']);
+        $this->assertStringStartsWith('Sem telefone e sem e-mail', $sync->linhas_irregulares[0]['motivo']);
+
+        $other = Unidade::query()->create(['nome' => 'Norte']);
+        $other->forceFill(['planilha_google_id' => 'outra-planilha'])->save();
+        PlanilhaSincronizacao::query()->create([
+            'unidade_id' => $other->id,
+            'executada_em' => now(),
+            'situacao' => PlanilhaSincronizacao::SITUACAO_OK,
+            'linhas_irregulares' => [['linha' => 9, 'motivo' => 'Outra unidade', 'responsavel' => null, 'aluno' => 'Oculto', 'telefone' => null]],
+        ]);
+
+        $seller = User::factory()->create(['role' => User::ROLE_ATENDIMENTO]);
+        $seller->unidades()->attach($this->unit);
+
+        $this->actingAs($seller)->get('/planilha/pendencias')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('planilha/pendencias')
+                ->has('syncs', 1)
+                ->where('syncs.0.unidade', 'Centro')
+                ->where('syncs.0.sincronizacao.linhas.0.aluno', 'Sem Contato'));
+
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_MASTER]))->get('/planilha/pendencias')
+            ->assertInertia(fn (Assert $page) => $page->has('syncs', 2));
+    }
+
+    public function test_a_unit_whose_sheet_could_not_be_downloaded_is_recorded_as_an_error(): void
+    {
+        $this->driveStatus = 404;
+
+        $this->artisan('planilhas:importar-leads')->assertFailed();
+
+        $sync = PlanilhaSincronizacao::query()->sole();
+        $this->assertSame(PlanilhaSincronizacao::SITUACAO_ERRO, $sync->situacao);
+        $this->assertStringContainsString('não pôde ser baixada', (string) $sync->erro);
+        $this->assertSame([], $sync->linhas_irregulares);
+    }
+
+    public function test_dry_runs_are_not_recorded_and_old_records_are_pruned(): void
+    {
+        PlanilhaSincronizacao::query()->create([
+            'unidade_id' => $this->unit->id,
+            'executada_em' => now()->subDays(PlanilhaSincronizacao::DIAS_HISTORICO + 1),
+            'situacao' => PlanilhaSincronizacao::SITUACAO_OK,
+            'linhas_irregulares' => [],
+        ]);
+        $this->sheetRows = [$this->row()];
+
+        $this->artisan('planilhas:importar-leads', ['--dry-run' => true])->assertSuccessful();
+        $this->assertDatabaseCount('planilha_sincronizacoes', 1);
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+        $this->assertSame(1, PlanilhaSincronizacao::query()->count());
+        $this->assertTrue(PlanilhaSincronizacao::query()->sole()->executada_em->isToday());
     }
 
     public function test_grade_variants_written_by_schools_are_matched(): void

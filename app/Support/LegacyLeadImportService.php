@@ -79,6 +79,7 @@ class LegacyLeadImportService
      *     imported_without_date: int,
      *     imported_without_contact: int,
      *     failed_rows: list<string>,
+     *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null}>,
      *     raw_value_warnings: list<string>,
      *     unmatched_series: array<string, int>
      * }
@@ -113,6 +114,7 @@ class LegacyLeadImportService
      *     imported_without_date: int,
      *     imported_without_contact: int,
      *     failed_rows: list<string>,
+     *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null}>,
      *     raw_value_warnings: list<string>,
      *     unmatched_series: array<string, int>
      * }
@@ -140,6 +142,8 @@ class LegacyLeadImportService
         $catalogs = $this->catalogs();
         $rows = [];
         $failedRows = [];
+        // Same failures with who the row is about, shown to the sales team (pendências da planilha).
+        $failedDetails = [];
         $rawValueWarnings = [];
         $unmatchedSeries = [];
 
@@ -194,6 +198,11 @@ class LegacyLeadImportService
                 }
             } catch (InvalidArgumentException $exception) {
                 $failedRows[] = "Linha {$rowNumber}: {$exception->getMessage()}";
+                $failedDetails[] = $this->failureDetail($rowNumber, $exception->getMessage(), [
+                    'responsavel' => $this->cellString($cells['responsavel']),
+                    'aluno' => $this->cellString($cells['aluno']),
+                    'telefone' => $phone,
+                ]);
             }
         }
 
@@ -202,6 +211,7 @@ class LegacyLeadImportService
             $unitId,
             $userId,
             $failedRows,
+            $failedDetails,
             $rawValueWarnings,
             $unmatchedSeries,
             $fillOnly,
@@ -238,6 +248,7 @@ class LegacyLeadImportService
                 'imported_without_date' => 0,
                 'imported_without_contact' => 0,
                 'failed_rows' => $failedRows,
+                'failed_details' => $failedDetails,
                 'raw_value_warnings' => $rawValueWarnings,
                 'unmatched_series' => $unmatchedSeries,
             ];
@@ -246,7 +257,9 @@ class LegacyLeadImportService
                 // A row without phone or e-mail can never be matched again, so
                 // a daily run would create it once more every day (D-042).
                 if ($fillOnly && $row['phones'] === [] && $row['email_key'] === '') {
-                    $result['failed_rows'][] = "Linha {$row['row_number']}: sem telefone e sem e-mail; não importada na rotina diária para evitar leads duplicadas.";
+                    $motivo = 'sem telefone e sem e-mail; não importada na rotina diária para evitar leads duplicadas.';
+                    $result['failed_rows'][] = "Linha {$row['row_number']}: {$motivo}";
+                    $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields']);
 
                     continue;
                 }
@@ -262,7 +275,9 @@ class LegacyLeadImportService
                     $ambiguous,
                 );
                 if ($ambiguous) {
-                    $result['failed_rows'][] = "Linha {$row['row_number']}: o contato corresponde a mais de uma lead; a linha precisa de revisão manual.";
+                    $motivo = 'o contato corresponde a mais de uma lead; a linha precisa de revisão manual.';
+                    $result['failed_rows'][] = "Linha {$row['row_number']}: {$motivo}";
+                    $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields']);
 
                     continue;
                 }
@@ -495,7 +510,9 @@ class LegacyLeadImportService
                         $lead->refresh();
                     }
 
-                    $result['failed_rows'][] = "Linha {$row['row_number']}: ".$this->databaseFailure($exception);
+                    $motivo = $this->databaseFailure($exception);
+                    $result['failed_rows'][] = "Linha {$row['row_number']}: {$motivo}";
+                    $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields']);
                 }
             }
 
@@ -525,6 +542,27 @@ class LegacyLeadImportService
      * Appointments and visits keep phones in 40-character columns; the lead
      * keeps the full value.
      */
+    /**
+     * @param  array<string, mixed>  $fields
+     * @return array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null}
+     */
+    private function failureDetail(int $rowNumber, string $motivo, array $fields): array
+    {
+        $text = function (string $key) use ($fields): ?string {
+            $value = trim((string) (is_scalar($fields[$key] ?? null) ? $fields[$key] : ''));
+
+            return $value !== '' ? mb_substr($value, 0, 120) : null;
+        };
+
+        return [
+            'linha' => $rowNumber,
+            'motivo' => rtrim(ucfirst($motivo), '.'),
+            'responsavel' => $text('responsavel'),
+            'aluno' => $text('aluno'),
+            'telefone' => $text('telefone'),
+        ];
+    }
+
     private function fitPhone(?string $phone): ?string
     {
         return $phone === null ? null : mb_substr($phone, 0, 40);

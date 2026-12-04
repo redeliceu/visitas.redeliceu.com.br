@@ -15,6 +15,7 @@ type Props = {
         | 'campanhas'
         | 'desafios'
         | 'relatorios'
+        | 'planilha-pendencias'
         | 'vendedores'
         | 'painel-vendas'
         | 'legacy-import'
@@ -80,6 +81,12 @@ const navigation = [
         icon: 'fa-file-csv',
         label: 'Relatórios',
         key: 'relatorios',
+    },
+    {
+        href: '/planilha/pendencias',
+        icon: 'fa-triangle-exclamation',
+        label: 'Pendências da planilha',
+        key: 'planilha-pendencias',
     },
 ];
 
