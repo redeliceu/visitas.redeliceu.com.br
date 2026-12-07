@@ -91,6 +91,7 @@ class ImportSchoolSpreadsheets extends Command
                 'agendamentos_criados' => $result['appointments_created'],
                 'visitas_criadas' => $result['visits_created'],
                 'linhas_com_erro' => count($result['failed_rows']),
+                'de_outra_unidade' => $result['other_unit'],
                 'valores_preservados' => count($result['raw_value_warnings']),
             ];
 
@@ -129,7 +130,7 @@ class ImportSchoolSpreadsheets extends Command
     /**
      * Third item: a message the sales team can act on when the whole unit failed.
      *
-     * @return array{0: string, 1: array{created: int, updated: int, sellers_created: int, appointments_created: int, appointments_updated: int, visits_created: int, visits_updated: int, imported_without_date: int, imported_without_contact: int, failed_rows: list<string>, failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>, raw_value_warnings: list<string>, unmatched_series: array<string, int>}|null, 2: string|null}
+     * @return array{0: string, 1: array{created: int, updated: int, sellers_created: int, appointments_created: int, appointments_updated: int, visits_created: int, visits_updated: int, imported_without_date: int, imported_without_contact: int, other_unit: int, failed_rows: list<string>, failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>, raw_value_warnings: list<string>, unmatched_series: array<string, int>}|null, 2: string|null}
      */
     private function importUnit(
         LegacyLeadImportService $importer,

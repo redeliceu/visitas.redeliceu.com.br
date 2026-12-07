@@ -15,10 +15,12 @@ type Unit = {
     sellflux_atualizado_em: string | null;
     atendentes_pendentes: number;
     planilha_url: string | null;
+    planilha_ciclos: number[];
     planilha_importada_em: string | null;
 };
 type Props = {
     units: Unit[];
+    cycles: { id: number; nome: string }[];
     googleServiceAccount: string | null;
     googleImportEnabled: boolean;
 };
@@ -28,10 +30,12 @@ const emptyForm = {
     sellflux_token: '',
     remover_sellflux_token: false,
     planilha_google: '',
+    planilha_ciclos: [] as number[],
 };
 
 export default function Units({
     units,
+    cycles,
     googleServiceAccount,
     googleImportEnabled,
 }: Props) {
@@ -62,6 +66,7 @@ export default function Units({
             ...emptyForm,
             nome: unit.nome,
             planilha_google: unit.planilha_url ?? '',
+            planilha_ciclos: unit.planilha_ciclos,
         });
         form.clearErrors();
         setShowToken(false);
@@ -427,6 +432,44 @@ export default function Units({
                             </span>
                         )}
                     </label>
+                    <fieldset className="adm-span adm-chips">
+                        <legend>Ciclos desta unidade na planilha</legend>
+                        {cycles.map((cycle) => (
+                            <label key={cycle.id}>
+                                <input
+                                    checked={form.data.planilha_ciclos.includes(
+                                        cycle.id,
+                                    )}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'planilha_ciclos',
+                                            event.target.checked
+                                                ? [
+                                                      ...form.data
+                                                          .planilha_ciclos,
+                                                      cycle.id,
+                                                  ]
+                                                : form.data.planilha_ciclos.filter(
+                                                      (id) => id !== cycle.id,
+                                                  ),
+                                        )
+                                    }
+                                    type="checkbox"
+                                />
+                                {cycle.nome}
+                            </label>
+                        ))}
+                        <small className="adm-hint">
+                            Marque só quando outro colégio usar a mesma
+                            planilha. Sem nenhum marcado, a planilha inteira é
+                            importada.
+                        </small>
+                        {form.errors.planilha_ciclos && (
+                            <span className="field-error">
+                                {form.errors.planilha_ciclos}
+                            </span>
+                        )}
+                    </fieldset>
 
                     <p className="adm-section-title">
                         Integração com a SellFlux

@@ -2616,6 +2616,40 @@
     font-weight: 500;
 }
 
+.es-form fieldset.adm-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.adm-chips legend {
+    margin-bottom: 6px;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.es-form fieldset.adm-chips label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+}
+
+.es-form fieldset.adm-chips input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--primary);
+}
+
+.adm-chips small,
+.adm-chips .field-error {
+    flex-basis: 100%;
+}
+
 .adm-options {
     display: grid;
     gap: 8px;
