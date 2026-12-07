@@ -16,7 +16,9 @@ type Campaign = {
     inicio: string | null;
     fim: string | null;
     meta: number | null;
-    sales: number;
+    has_goal: boolean;
+    progresso: number | null;
+    sales: number | null;
     leads: number;
     appointments: number;
     visits: number;
@@ -53,6 +55,9 @@ export default function Home({
     if (!user) {
         return null;
     }
+
+    // Números da meta só para o master; os demais veem o percentual (D-048).
+    const showNumbers = user.role === 'master';
 
     return (
         <VisitLayout
@@ -146,13 +151,16 @@ export default function Home({
                     <div className="es-dashboard-campaigns">
                         {campaigns.map((campaign) => {
                             const progress =
-                                campaign.meta && campaign.meta > 0
+                                showNumbers &&
+                                campaign.meta &&
+                                campaign.meta > 0
                                     ? Math.min(
                                           100,
-                                          (campaign.sales / campaign.meta) *
+                                          ((campaign.sales ?? 0) /
+                                              campaign.meta) *
                                               100,
                                       )
-                                    : 0;
+                                    : (campaign.progresso ?? 0);
 
                             return (
                                 <article
@@ -166,33 +174,41 @@ export default function Home({
                                         </span>
                                     </div>
                                     <div className="es-grid">
-                                        <div className="es-stat">
-                                            <small>Meta</small>
-                                            <strong>
-                                                {campaign.meta ?? '—'}
-                                            </strong>
-                                        </div>
-                                        <div className="es-stat">
-                                            <small>Matrículas</small>
-                                            <strong>{campaign.sales}</strong>
-                                        </div>
+                                        {showNumbers && (
+                                            <>
+                                                <div className="es-stat">
+                                                    <small>Meta</small>
+                                                    <strong>
+                                                        {campaign.meta ?? '—'}
+                                                    </strong>
+                                                </div>
+                                                <div className="es-stat">
+                                                    <small>Matrículas</small>
+                                                    <strong>
+                                                        {campaign.sales}
+                                                    </strong>
+                                                </div>
+                                            </>
+                                        )}
                                         <div className="es-stat">
                                             <small>Percentual atingido</small>
                                             <strong>
-                                                {progress
-                                                    .toFixed(1)
-                                                    .replace('.', ',')}
-                                                %
+                                                {showNumbers
+                                                    ? `${progress.toFixed(1).replace('.', ',')}%`
+                                                    : `${progress}%`}
                                             </strong>
                                         </div>
-                                        <div className="es-stat">
-                                            <small>
-                                                Meta esperada até hoje
-                                            </small>
-                                            <strong>
-                                                {campaign.expected_sales ?? '—'}
-                                            </strong>
-                                        </div>
+                                        {showNumbers && (
+                                            <div className="es-stat">
+                                                <small>
+                                                    Meta esperada até hoje
+                                                </small>
+                                                <strong>
+                                                    {campaign.expected_sales ??
+                                                        '—'}
+                                                </strong>
+                                            </div>
+                                        )}
                                         <div className="es-stat">
                                             <small>Ritmo</small>
                                             <strong>
@@ -205,25 +221,27 @@ export default function Home({
                                                       : campaign.pace_status ===
                                                           'not_started'
                                                         ? 'Ainda não iniciou'
-                                                        : campaign.meta
+                                                        : campaign.has_goal
                                                           ? 'Período não definido'
                                                           : 'Meta não definida'}
                                             </strong>
                                         </div>
-                                        <div className="es-stat">
-                                            <small>
-                                                Diferença para o ritmo
-                                            </small>
-                                            <strong>
-                                                {campaign.pace_difference ===
-                                                null
-                                                    ? '—'
-                                                    : campaign.pace_difference >=
-                                                        0
-                                                      ? `+${campaign.pace_difference}`
-                                                      : campaign.pace_difference}
-                                            </strong>
-                                        </div>
+                                        {showNumbers && (
+                                            <div className="es-stat">
+                                                <small>
+                                                    Diferença para o ritmo
+                                                </small>
+                                                <strong>
+                                                    {campaign.pace_difference ===
+                                                    null
+                                                        ? '—'
+                                                        : campaign.pace_difference >=
+                                                            0
+                                                          ? `+${campaign.pace_difference}`
+                                                          : campaign.pace_difference}
+                                                </strong>
+                                            </div>
+                                        )}
                                     </div>
                                     <div className="es-bar es-campaign-bar">
                                         <span
@@ -235,8 +253,10 @@ export default function Home({
                                     <p className="es-sub">
                                         Funil no período: {campaign.leads} leads
                                         → {campaign.appointments} agendamentos →{' '}
-                                        {campaign.visits} visitas →{' '}
-                                        {campaign.sales} matrículas.
+                                        {campaign.visits} visitas
+                                        {showNumbers &&
+                                            ` → ${campaign.sales} matrículas`}
+                                        .
                                     </p>
                                 </article>
                             );

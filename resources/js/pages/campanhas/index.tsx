@@ -8,7 +8,8 @@ type SellerGoal = {
     id: number;
     nome: string;
     meta: number | null;
-    sales: number;
+    sales: number | null;
+    progresso: number | null;
 };
 type Campaign = {
     id: number;
@@ -16,6 +17,7 @@ type Campaign = {
     inicio: string | null;
     fim: string | null;
     meta: number | null;
+    progresso: number | null;
 };
 type CampaignUnit = {
     id: number;
@@ -26,7 +28,7 @@ type CampaignUnit = {
         leads: number;
         appointments: number;
         visits: number;
-        sales: number;
+        sales: number | null;
     };
 };
 type Unit = { id: number; nome: string };
@@ -181,8 +183,9 @@ export default function Campaigns({
     availableUnits,
     selectedUnitId,
 }: Props) {
-    const canManage =
-        auth.user?.role === 'master' || auth.user?.role === 'gestor';
+    // Só o master define metas e vê os números; os demais, o percentual (D-048).
+    const canManage = auth.user?.role === 'master';
+    const sellerView = auth.user?.role === 'atendimento';
 
     return (
         <VisitLayout
@@ -203,13 +206,16 @@ export default function Campaigns({
 
             {units.map((unit) => {
                 const campaign = unit.campaign;
+                const sales = unit.summary.sales ?? 0;
                 const progress =
-                    campaign?.meta && campaign.meta > 0
-                        ? Math.min(
-                              100,
-                              (unit.summary.sales / campaign.meta) * 100,
-                          )
-                        : 0;
+                    canManage && campaign?.meta && campaign.meta > 0
+                        ? Math.min(100, (sales / campaign.meta) * 100)
+                        : (campaign?.progresso ?? 0);
+                const progressLabel = canManage
+                    ? `${progress.toFixed(1).replace('.', ',')}%`
+                    : campaign?.progresso == null
+                      ? 'Meta não definida'
+                      : `${progress}%`;
 
                 return (
                     <section className="es-campaign-unit" key={unit.id}>
@@ -223,45 +229,48 @@ export default function Campaigns({
                                 </div>
                                 <div className="es-panel es-campaign-pad">
                                     <div className="es-grid">
+                                        {canManage && (
+                                            <>
+                                                <div className="es-stat">
+                                                    <small>
+                                                        Meta de matrículas
+                                                    </small>
+                                                    <strong>
+                                                        {campaign.meta ??
+                                                            'Não definida'}
+                                                    </strong>
+                                                </div>
+                                                <div className="es-stat">
+                                                    <small>
+                                                        Matrículas realizadas
+                                                    </small>
+                                                    <strong>{sales}</strong>
+                                                </div>
+                                            </>
+                                        )}
                                         <div className="es-stat">
                                             <small>
-                                                {canManage
-                                                    ? 'Meta de matrículas'
-                                                    : 'Minha meta de matrículas'}
+                                                {sellerView
+                                                    ? 'Minha meta atingida'
+                                                    : 'Meta atingida'}
                                             </small>
-                                            <strong>
-                                                {campaign.meta ??
-                                                    'Não definida'}
-                                            </strong>
+                                            <strong>{progressLabel}</strong>
                                         </div>
-                                        <div className="es-stat">
-                                            <small>Matrículas realizadas</small>
-                                            <strong>
-                                                {unit.summary.sales}
-                                            </strong>
-                                        </div>
-                                        <div className="es-stat">
-                                            <small>Meta atingida</small>
-                                            <strong>
-                                                {progress
-                                                    .toFixed(1)
-                                                    .replace('.', ',')}
-                                                %
-                                            </strong>
-                                        </div>
-                                        <div className="es-stat">
-                                            <small>Faltam</small>
-                                            <strong>
-                                                {Math.max(
-                                                    0,
-                                                    (campaign.meta ?? 0) -
-                                                        unit.summary.sales,
-                                                )}
-                                            </strong>
-                                        </div>
+                                        {canManage && (
+                                            <div className="es-stat">
+                                                <small>Faltam</small>
+                                                <strong>
+                                                    {Math.max(
+                                                        0,
+                                                        (campaign.meta ?? 0) -
+                                                            sales,
+                                                    )}
+                                                </strong>
+                                            </div>
+                                        )}
                                     </div>
                                     <div
-                                        aria-label={`Meta atingida: ${progress.toFixed(1)}%`}
+                                        aria-label={`Meta atingida: ${progressLabel}`}
                                         className="es-bar es-campaign-bar"
                                         role="img"
                                     >
@@ -270,9 +279,9 @@ export default function Campaigns({
                                         />
                                     </div>
                                     <h3>
-                                        {canManage
-                                            ? 'Funil da campanha'
-                                            : 'Meu funil na campanha'}
+                                        {sellerView
+                                            ? 'Meu funil na campanha'
+                                            : 'Funil da campanha'}
                                     </h3>
                                     <div className="es-grid">
                                         <div className="es-stat">
@@ -293,12 +302,12 @@ export default function Campaigns({
                                                 {unit.summary.visits}
                                             </strong>
                                         </div>
-                                        <div className="es-stat">
-                                            <small>Matrículas</small>
-                                            <strong>
-                                                {unit.summary.sales}
-                                            </strong>
-                                        </div>
+                                        {canManage && (
+                                            <div className="es-stat">
+                                                <small>Matrículas</small>
+                                                <strong>{sales}</strong>
+                                            </div>
+                                        )}
                                     </div>
                                     <p className="es-sub">
                                         Volumes por etapa dentro do período; não
@@ -306,9 +315,9 @@ export default function Campaigns({
                                         coorte.
                                     </p>
                                     <h3>
-                                        {canManage
-                                            ? 'Metas individuais'
-                                            : 'Minha meta individual'}
+                                        {sellerView
+                                            ? 'Minha meta individual'
+                                            : 'Metas individuais'}
                                     </h3>
                                     {unit.sellers.length > 0 && canManage ? (
                                         <div className="es-goal-list">
@@ -331,13 +340,10 @@ export default function Campaigns({
                                                         {seller.nome}
                                                     </strong>
                                                     <span>
-                                                        {seller.sales}{' '}
-                                                        matrículas
-                                                    </span>
-                                                    <span>
-                                                        Meta:{' '}
-                                                        {seller.meta ??
-                                                            'não definida'}
+                                                        {seller.progresso ===
+                                                        null
+                                                            ? 'Meta não definida'
+                                                            : `${seller.progresso}% da meta`}
                                                     </span>
                                                 </div>
                                             ))}

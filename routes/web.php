@@ -76,12 +76,12 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/turmas/criar-em-lote', [TurmaController::class, 'bulkStore'])->name('turmas.bulk-store');
         Route::put('/turmas/{turma}', [TurmaController::class, 'update'])->name('turmas.update');
         Route::delete('/turmas/{turma}', [TurmaController::class, 'destroy'])->name('turmas.destroy');
-
+    });
+    Route::middleware('role:master')->group(function () {
         Route::post('/campanhas', [CampanhaController::class, 'store'])->name('campanhas.store');
         Route::put('/campanhas/{campanha}', [CampanhaController::class, 'update'])->name('campanhas.update');
         Route::post('/campanhas/{campanha}/metas', [CampanhaController::class, 'storeSellerGoal'])->name('campanhas.metas.store');
-    });
-    Route::middleware('role:master')->group(function () {
+
         Route::post('/desafios', [DesafioController::class, 'store'])->name('desafios.store');
         Route::put('/desafios/metas', [DesafioController::class, 'updateGoals'])->name('desafios.metas.update');
         Route::post('/desafios/{desafio}/cancelar', [DesafioController::class, 'cancel'])->name('desafios.cancel');

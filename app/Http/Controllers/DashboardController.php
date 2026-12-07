@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Campanha;
 use App\Models\User;
 use App\Support\CommercialReportService;
+use App\Support\GoalProgress;
 use App\Support\SellerPanelService;
 use App\Support\SellerScope;
 use App\Support\UnitAccess;
@@ -43,6 +44,7 @@ class DashboardController extends Controller
             ->orderBy('inicio')
             ->get()
             ->map(function (Campanha $campaign) use ($reportService, $user, $today): array {
+                $numbers = GoalProgress::showsNumbers($user);
                 $start = $campaign->inicio?->toDateString();
                 $end = min($campaign->fim?->toDateString() ?? $today, $today);
                 $summary = $start && $start <= $end
@@ -74,13 +76,15 @@ class DashboardController extends Controller
                     'unidade' => $campaign->unidade,
                     'inicio' => $campaign->inicio?->toDateString(),
                     'fim' => $campaign->fim?->toDateString(),
-                    'meta' => $campaign->meta,
-                    'sales' => $summary['sales'],
+                    'meta' => $numbers ? $campaign->meta : null,
+                    'has_goal' => (int) $campaign->meta > 0,
+                    'progresso' => GoalProgress::percent((int) $summary['sales'], $campaign->meta),
+                    'sales' => $numbers ? $summary['sales'] : null,
                     'leads' => $summary['leads'],
                     'appointments' => $summary['appointments'],
                     'visits' => $summary['visits'],
-                    'expected_sales' => $expectedSales,
-                    'pace_difference' => $paceDifference,
+                    'expected_sales' => $numbers ? $expectedSales : null,
+                    'pace_difference' => $numbers ? $paceDifference : null,
                     'pace_status' => $paceStatus,
                 ];
             });

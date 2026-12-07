@@ -235,7 +235,12 @@ class SellerScopeTest extends TestCase
 
         $this->get(route('campanhas.index'))
             ->assertInertia(fn (Assert $page) => $page
-                ->where('units.0.campaign.meta', 7)
+                // Sem os números da meta, só o percentual (D-048).
+                ->where('units.0.campaign.meta', null)
+                ->where('units.0.campaign.progresso', 0)
+                ->where('units.0.summary.sales', null)
+                ->where('units.0.sellers.0.meta', null)
+                ->where('units.0.sellers.0.sales', null)
                 ->has('units.0.sellers', 1)
                 ->where('units.0.sellers.0.id', $this->aliceSeller->id)
                 ->where('units.0.summary.leads', 1));
@@ -244,7 +249,10 @@ class SellerScopeTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('painel-vendedor')
                 ->where('performance.leads', 1)
-                ->where('goals.0.goal', 7)
+                ->where('goals.0.progresso', 0)
+                ->missing('goals.0.goal')
+                ->missing('goals.0.sales')
+                ->missing('goals.0.expected_sales')
                 ->where('followUps.leads.0.responsavel', 'Família Alice')
                 ->where('followUps.total', 1)
                 ->where('queue.total', 0));

@@ -256,6 +256,38 @@ class DesafiosTest extends TestCase
         $this->assertModelMissing($comment);
     }
 
+    public function test_only_master_receives_the_numbers_of_a_mission(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_CORRIDA, 4);
+        $desafio->update(['titulo' => 'Corrida até a Lua (4 matrículas)']);
+        $gestor = User::factory()->create(['role' => User::ROLE_GESTOR]);
+        $gestor->unidades()->attach($this->norte);
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+        $this->enroll($this->sul);
+
+        $this->actingAs($gestor)->get(route('desafios.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('challenges.0.titulo', 'Corrida até a Lua')
+                ->where('challenges.0.alvo', null)
+                ->where('challenges.0.rows.0.valor', null)
+                ->where('challenges.0.rows.0.meta', null)
+                ->where('challenges.0.rows.0.progresso', 25)
+                ->has('feed', 0));
+
+        $this->get(route('desafios.show', $desafio))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('challenge.rows.0.valor', null)
+                ->has('lances', 0));
+
+        $this->actingAs($master)->get(route('desafios.show', $desafio))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('challenge.alvo', 4)
+                ->where('challenge.rows.0.valor', 1)
+                ->has('lances', 1));
+    }
+
     public function test_cancelled_challenge_gives_no_points(): void
     {
         $desafio = $this->challenge(Desafio::TIPO_CORRIDA, alvo: 1, pontos: 3);

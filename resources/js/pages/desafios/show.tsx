@@ -237,59 +237,64 @@ export default function DesafioShow({
                                 />
                             </section>
 
-                            <section
-                                className="mm-card"
-                                aria-label="Últimos lances"
-                            >
-                                <span className="mm-kicker">
-                                    <Zap size={14} /> Últimos lances
-                                </span>
-                                {lances.length === 0 ? (
-                                    <p>Nenhum lance ainda.</p>
-                                ) : (
-                                    <ul className="mm-feed">
-                                        <AnimatePresence initial={false}>
-                                            {lances.slice(0, 6).map((lance) => (
-                                                <motion.li
-                                                    key={lance.key}
-                                                    layout
-                                                    initial={{
-                                                        x: -16,
-                                                        opacity: 0,
-                                                    }}
-                                                    animate={{
-                                                        x: 0,
-                                                        opacity: 1,
-                                                    }}
-                                                >
-                                                    <Emoji
-                                                        name="bolt"
-                                                        size={18}
-                                                    />
-                                                    <div>
-                                                        <strong>
-                                                            {
-                                                                lance.rotulo.split(
-                                                                    ' · ',
-                                                                )[0]
-                                                            }
-                                                        </strong>{' '}
-                                                        +1{' '}
-                                                        {singular(
-                                                            challenge.unidade,
-                                                        )}
-                                                        <small>
-                                                            {formatDateTime(
-                                                                lance.em,
-                                                            )}
-                                                        </small>
-                                                    </div>
-                                                </motion.li>
-                                            ))}
-                                        </AnimatePresence>
-                                    </ul>
-                                )}
-                            </section>
+                            {/* Lance a lance permitiria contar o realizado (D-048). */}
+                            {canManage && (
+                                <section
+                                    className="mm-card"
+                                    aria-label="Últimos lances"
+                                >
+                                    <span className="mm-kicker">
+                                        <Zap size={14} /> Últimos lances
+                                    </span>
+                                    {lances.length === 0 ? (
+                                        <p>Nenhum lance ainda.</p>
+                                    ) : (
+                                        <ul className="mm-feed">
+                                            <AnimatePresence initial={false}>
+                                                {lances
+                                                    .slice(0, 6)
+                                                    .map((lance) => (
+                                                        <motion.li
+                                                            key={lance.key}
+                                                            layout
+                                                            initial={{
+                                                                x: -16,
+                                                                opacity: 0,
+                                                            }}
+                                                            animate={{
+                                                                x: 0,
+                                                                opacity: 1,
+                                                            }}
+                                                        >
+                                                            <Emoji
+                                                                name="bolt"
+                                                                size={18}
+                                                            />
+                                                            <div>
+                                                                <strong>
+                                                                    {
+                                                                        lance.rotulo.split(
+                                                                            ' · ',
+                                                                        )[0]
+                                                                    }
+                                                                </strong>{' '}
+                                                                +1{' '}
+                                                                {singular(
+                                                                    challenge.unidade,
+                                                                )}
+                                                                <small>
+                                                                    {formatDateTime(
+                                                                        lance.em,
+                                                                    )}
+                                                                </small>
+                                                            </div>
+                                                        </motion.li>
+                                                    ))}
+                                            </AnimatePresence>
+                                        </ul>
+                                    )}
+                                </section>
+                            )}
                         </div>
 
                         <section className="mm-panel" aria-label="Comentários">

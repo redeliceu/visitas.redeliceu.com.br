@@ -21,12 +21,13 @@ class CampaignReportingTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_campaign_and_seller_goals_are_unit_scoped_and_updateable(): void
+    public function test_only_master_defines_goals_and_others_see_only_the_percentage(): void
     {
         $unit = Unidade::query()->create(['nome' => 'Unidade Norte']);
         $otherUnit = Unidade::query()->create(['nome' => 'Unidade Sul']);
-        $user = User::factory()->create(['role' => User::ROLE_GESTOR]);
-        $user->unidades()->attach($unit);
+        $user = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $gestor = User::factory()->create(['role' => User::ROLE_GESTOR]);
+        $gestor->unidades()->attach($unit);
         $seller = Vendedor::query()->create([
             'unidade_id' => $unit->id,
             'nome' => 'Vendedor Norte',
@@ -56,12 +57,40 @@ class CampaignReportingTest extends TestCase
             'meta' => 30,
         ])->assertSessionHasErrors('vendedor_id');
 
-        $this->get(route('campanhas.index'))
+        $this->get(route('campanhas.index', ['unidade_id' => $unit->id]))
             ->assertInertia(fn (Assert $page) => $page
                 ->component('campanhas/index')
                 ->has('units', 1)
                 ->where('units.0.campaign.meta', 80)
                 ->where('units.0.sellers.0.meta', 20));
+
+        $this->actingAs($gestor)->put(route('campanhas.update', $campaign), [
+            'unidade_id' => $unit->id,
+            'inicio' => '2026-10-01',
+            'fim' => '2026-10-31',
+            'meta' => 1,
+        ])->assertForbidden();
+        $this->post(route('campanhas.metas.store', $campaign), ['vendedor_id' => $seller->id, 'meta' => 1])
+            ->assertForbidden();
+
+        $this->get(route('campanhas.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('units', 1)
+                ->where('units.0.campaign.meta', null)
+                ->where('units.0.campaign.progresso', 0)
+                ->where('units.0.summary.sales', null)
+                ->where('units.0.sellers.0.meta', null)
+                ->where('units.0.sellers.0.sales', null)
+                ->where('units.0.sellers.0.progresso', 0));
+
+        $this->get(route('home'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('campaigns.0.meta', null)
+                ->where('campaigns.0.sales', null)
+                ->where('campaigns.0.expected_sales', null)
+                ->where('campaigns.0.pace_difference', null)
+                ->where('campaigns.0.progresso', 0)
+                ->where('campaigns.0.has_goal', true));
 
         $this->get(route('campanhas.index', ['unidade_id' => $otherUnit->id]))
             ->assertNotFound();

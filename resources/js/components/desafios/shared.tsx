@@ -16,7 +16,8 @@ export type ChallengeRow = {
     rotulo: string;
     /** Meta da escola na missão individual; null nas gerais. */
     meta: number | null;
-    valor: number;
+    /** Null para quem não é master: só o percentual é exibido (D-048). */
+    valor: number | null;
     posicao: number;
     pontos: number;
     progresso: number;
