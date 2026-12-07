@@ -1,4 +1,5 @@
 import { router } from '@inertiajs/react';
+import type { ReactNode } from 'react';
 import VisitLayout from '@/components/visitas/VisitLayout';
 import type { Auth } from '@/types/auth';
 
@@ -15,9 +16,25 @@ type Period = {
     nav_anterior: string;
     nav_proximo: string | null;
 };
+type ShortGoal = {
+    meta: number | null;
+    realizado: number;
+    faltam: number | null;
+};
+type Week = {
+    inicio: string;
+    fim: string;
+    agendamentos: number;
+    por_vir: number;
+    anterior_inicio: string;
+    anterior_fim: string;
+    matriculas_anteriores: number;
+};
 type Goal = {
     unidade_id: number;
     unidade: string;
+    semana: ShortGoal;
+    mes: ShortGoal;
     campanha: {
         inicio: string;
         fim: string;
@@ -76,6 +93,7 @@ type Props = {
     units: Unit[];
     selectedUnitId: number | null;
     period: Period;
+    week: Week;
     goals: Goal[];
     overall: Volumes;
     leadSources: LeadSources;
@@ -180,82 +198,165 @@ function PeriodPicker({
     );
 }
 
-/** Uma linha por unidade: meta, ritmo e o que falta fazer. */
-function GoalRow({ goal }: { goal: Goal }) {
-    const campaign = goal.campanha;
-
-    if (!campaign || campaign.meta === null) {
+/** Uma meta: quanto falta em destaque, barra e o feito. */
+function GoalCell({
+    label,
+    goal,
+    detail,
+    tag,
+}: {
+    label: string;
+    goal: ShortGoal;
+    detail?: string;
+    tag?: ReactNode;
+}) {
+    if (goal.meta === null || goal.faltam === null) {
         return (
-            <li>
-                <div className="mp-goal-name">
-                    <strong>{goal.unidade}</strong>
-                </div>
-                <span className="mp-goal-empty">
-                    {campaign
-                        ? 'Campanha sem meta definida.'
-                        : 'Sem campanha configurada.'}
-                </span>
-            </li>
+            <td className="is-empty" data-label={label}>
+                <span>Sem meta</span>
+                <small>
+                    {plural(goal.realizado, 'matrícula', 'matrículas')}
+                </small>
+            </td>
         );
     }
 
-    const difference = campaign.diferenca;
-    const tone = difference === null ? 'idle' : difference >= 0 ? 'ok' : 'late';
-    const weekly = campaign.matriculas_por_semana;
+    const done = goal.faltam === 0;
+    const progress = Math.min(100, (goal.realizado / goal.meta) * 100);
 
     return (
-        <li>
-            <div className="mp-goal-name">
-                <strong>{goal.unidade}</strong>
+        <td className={done ? 'is-done' : undefined} data-label={label}>
+            <p>
+                {done ? (
+                    <strong>
+                        <i aria-hidden="true" className="fas fa-check" /> Batida
+                    </strong>
+                ) : (
+                    <>
+                        <strong>{goal.faltam}</strong>
+                        <span>{goal.faltam === 1 ? 'falta' : 'faltam'}</span>
+                    </>
+                )}
+                {tag}
+            </p>
+            <div aria-hidden="true" className="mp-bar">
+                <i style={{ width: `${progress}%` }} />
+            </div>
+            <small>
+                {goal.realizado} de {goal.meta}
+                {detail && ` · ${detail}`}
+            </small>
+        </td>
+    );
+}
+
+/** Uma linha por unidade, com semana, mês e campanha lado a lado. */
+function GoalRow({ goal }: { goal: Goal }) {
+    const campaign = goal.campanha;
+    const difference = campaign?.diferenca ?? null;
+    const weekly = campaign?.matriculas_por_semana;
+
+    return (
+        <tr>
+            <th scope="row">
+                {goal.unidade}
                 <small>
-                    {shortDate(campaign.inicio)} a {brDate(campaign.fim)}
+                    {campaign
+                        ? `Campanha até ${brDate(campaign.fim)}`
+                        : 'Sem campanha'}
                 </small>
-            </div>
-            <div className="mp-goal-progress">
-                <p>
-                    <span>
-                        <strong>{campaign.realizado}</strong> de {campaign.meta}
-                    </span>
-                    <b>{campaign.progresso}%</b>
-                </p>
-                <div
-                    aria-label={`Meta atingida: ${campaign.progresso}%`}
-                    className="db-goal-bar"
-                    role="img"
-                >
-                    <span style={{ width: `${campaign.progresso}%` }} />
-                </div>
-            </div>
-            <span className={`mp-tag is-${tone}`}>
-                {difference === null
-                    ? 'Não iniciada'
-                    : difference >= 0
-                      ? `No ritmo (${difference > 0 ? `+${difference}` : '0'})`
-                      : `${-difference} abaixo do ritmo`}
+            </th>
+            <GoalCell goal={goal.semana} label="Esta semana" />
+            <GoalCell goal={goal.mes} label="Este mês" />
+            <GoalCell
+                detail={
+                    weekly
+                        ? `precisa de ${weekly} por semana${campaign?.visitas_por_semana ? ` (${campaign.visitas_por_semana} visitas)` : ''}`
+                        : undefined
+                }
+                goal={{
+                    meta: campaign?.meta ?? null,
+                    realizado: campaign?.realizado ?? 0,
+                    faltam: campaign?.faltam ?? null,
+                }}
+                label="Campanha"
+                tag={
+                    difference !== null && (
+                        <em
+                            className={difference >= 0 ? 'ok' : 'late'}
+                            title={
+                                campaign?.projecao != null
+                                    ? `Projeção no fim: ${campaign.projecao}`
+                                    : undefined
+                            }
+                        >
+                            <i
+                                aria-hidden="true"
+                                className={`fas ${difference >= 0 ? 'fa-circle-check' : 'fa-triangle-exclamation'}`}
+                            />
+                            {difference >= 0
+                                ? 'No ritmo'
+                                : `${-difference} abaixo do ritmo`}
+                        </em>
+                    )
+                }
+            />
+        </tr>
+    );
+}
+
+/** Um número da semana, com ícone e marca-d'água. */
+function WeekCard({
+    title,
+    value,
+    detail,
+    icon,
+    watermark,
+    tone,
+}: {
+    title: string;
+    value: number;
+    detail: string;
+    icon: string;
+    watermark: string;
+    tone: 'blue' | 'violet';
+}) {
+    return (
+        <div className={`mp-card mp-week-card is-${tone}`}>
+            <span aria-hidden="true" className="mp-week-icon">
+                <i className={`fas ${icon}`} />
             </span>
             <dl>
-                <div>
-                    <dt>Faltam</dt>
-                    <dd>{campaign.faltam}</dd>
-                </div>
-                <div title="Total esperado no fim, mantido o ritmo atual">
-                    <dt>Projeção</dt>
-                    <dd>{campaign.projecao ?? '—'}</dd>
-                </div>
-                <div title="Necessário por semana para bater a meta; as visitas usam a conversão atual">
-                    <dt>Por semana</dt>
-                    <dd>
-                        {weekly ?? '—'}
-                        {campaign.visitas_por_semana !== null && (
-                            <small>
-                                {' '}
-                                · {campaign.visitas_por_semana} visitas
-                            </small>
-                        )}
-                    </dd>
-                </div>
+                <dt>{title}</dt>
+                <dd>{value}</dd>
+                <dd className="mp-week-detail">{detail}</dd>
             </dl>
-        </li>
+            <i aria-hidden="true" className={`fas ${watermark} mp-watermark`} />
+        </div>
+    );
+}
+
+/** O que está marcado para esta semana e o resultado da anterior. */
+function WeekCards({ week }: { week: Week }) {
+    return (
+        <div className="mp-week">
+            <WeekCard
+                detail={`${shortDate(week.inicio)} a ${shortDate(week.fim)} · ${week.por_vir} por vir`}
+                icon="fa-calendar-days"
+                title="Agendamentos nesta semana"
+                tone="blue"
+                value={week.agendamentos}
+                watermark="fa-calendar-days"
+            />
+            <WeekCard
+                detail={`${shortDate(week.anterior_inicio)} a ${shortDate(week.anterior_fim)}`}
+                icon="fa-file-lines"
+                title="Matrículas na semana passada"
+                tone="violet"
+                value={week.matriculas_anteriores}
+                watermark="fa-users"
+            />
+        </div>
     );
 }
 
@@ -676,6 +777,7 @@ export default function ManagerPanel({
     units,
     selectedUnitId,
     period,
+    week,
     goals,
     overall,
     leadSources,
@@ -701,15 +803,30 @@ export default function ManagerPanel({
             title="Painel do gestor"
             units={units}
         >
-            <section className="mp-card">
+            <WeekCards week={week} />
+
+            <section className="mp-card mp-goal-card">
                 <header>
-                    <h2>Meta da campanha</h2>
+                    <h2>
+                        <i aria-hidden="true" className="fas fa-chart-column" />
+                        O que falta em matrículas
+                    </h2>
                 </header>
-                <ul className="mp-goals">
-                    {goals.map((goal) => (
-                        <GoalRow goal={goal} key={goal.unidade_id} />
-                    ))}
-                </ul>
+                <table className="mp-left">
+                    <thead>
+                        <tr>
+                            <th scope="col">Unidade</th>
+                            <th scope="col">Esta semana</th>
+                            <th scope="col">Este mês</th>
+                            <th scope="col">Campanha</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {goals.map((goal) => (
+                            <GoalRow goal={goal} key={goal.unidade_id} />
+                        ))}
+                    </tbody>
+                </table>
             </section>
 
             <section className="mp-card">

@@ -5449,95 +5449,214 @@
     opacity: 0.35;
 }
 
-.mp-goals {
-    list-style: none;
-}
-
-.mp-goals li {
+/* Agendamentos da semana e matrículas da anterior. */
+.mp-week {
     display: grid;
-    grid-template-columns:
-        minmax(140px, 1.2fr) minmax(160px, 1.6fr) 150px
-        minmax(260px, 1.8fr);
-    align-items: center;
-    gap: 6px 20px;
-    padding: 10px 16px;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 16px;
 }
 
-.mp-goals li + li {
-    border-top: 1px solid #edf1f6;
-}
-
-.mp-goal-name strong {
-    display: block;
-    font-size: 0.9rem;
-}
-
-.mp-goal-name small,
-.mp-goal-empty {
-    color: #6a7a8d;
-    font-size: 0.74rem;
-}
-
-.mp-goal-progress p {
+.mp-week-card {
+    --tone: #0b62d6;
+    --tint: #dcebfd;
+    position: relative;
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    font-size: 0.82rem;
+    align-items: center;
+    gap: 18px;
+    padding: 14px 20px;
+    border-left: 4px solid var(--tone);
 }
 
-.mp-goal-progress p strong {
-    font-size: 1.15rem;
+.mp-week-card.is-violet {
+    --tone: #4a23d6;
+    --tint: #e6defb;
 }
 
-.mp-goal-progress p b {
-    color: var(--primary);
+.mp-week-icon {
+    display: flex;
+    flex: 0 0 54px;
+    align-items: center;
+    justify-content: center;
+    height: 54px;
+    border-radius: 50%;
+    background: var(--tint);
+    color: var(--tone);
+    font-size: 1.35rem;
 }
 
-.mp-goal-progress .db-goal-bar {
-    height: 7px;
-    margin: 3px 0 0;
+.mp-week-card dl {
+    position: relative;
+    z-index: 1;
+    padding-left: 18px;
+    border-left: 1px solid #e2e8f4;
 }
 
-.mp-tag {
-    justify-self: start;
-    padding: 3px 10px;
-    border-radius: 20px;
-    background: #eef2f7;
-    color: #4a627c;
-    font-size: 0.76rem;
+.mp-week-card dt {
+    color: #3b4a6b;
+    font-size: 0.86rem;
     font-weight: 600;
 }
 
-.mp-tag.is-ok {
+.mp-week-card dd {
+    color: #0a1a44;
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.mp-week-card dd.mp-week-detail {
+    color: #5d6c8a;
+    font-size: 0.75rem;
+    font-weight: 400;
+}
+
+.mp-week-card .mp-watermark {
+    position: absolute;
+    right: 18px;
+    bottom: 8px;
+    color: var(--tone);
+    font-size: 4.4rem;
+    opacity: 0.1;
+}
+
+/* "O que falta": cabeçalho escuro e colunas divididas. */
+.mp-card.mp-goal-card > header {
+    background: linear-gradient(90deg, #1c3866, #294d82);
+}
+
+.mp-goal-card h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.mp-card.mp-goal-card h2 {
+    color: #fff;
+}
+
+/* Metas que faltam: uma linha por unidade. */
+.mp-left {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+.mp-left th,
+.mp-left td {
+    padding: 12px 16px;
+    text-align: left;
+    vertical-align: top;
+}
+
+.mp-left thead th {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #e6ebf5;
+    color: #5d6c8a;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.mp-left tbody td {
+    border-left: 1px solid #e6ebf5;
+}
+
+.mp-left thead th:first-child {
+    width: 20%;
+}
+
+.mp-left thead th:nth-child(2),
+.mp-left thead th:nth-child(3) {
+    width: 20%;
+}
+
+.mp-left tbody tr + tr {
+    border-top: 1px solid #edf1f6;
+}
+
+.mp-left tbody th {
+    font-size: 0.9rem;
+}
+
+.mp-left th small,
+.mp-left td small {
+    display: block;
+    color: #6a7a8d;
+    font-size: 0.73rem;
+    font-weight: 400;
+}
+
+.mp-left p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 5px;
+    margin: 0;
+    line-height: 1.5rem;
+}
+
+.mp-left p strong {
+    color: #0a1a44;
+    font-size: 1.6rem;
+}
+
+.mp-left p span {
+    color: #4a627c;
+    font-size: 0.8rem;
+}
+
+.mp-left p em {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    padding: 1px 10px;
+    border-radius: 20px;
+    font-size: 0.72rem;
+    font-style: normal;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.mp-left p em.ok {
     background: #e3f5ea;
     color: #17713f;
 }
 
-.mp-tag.is-late {
+.mp-left p em.late {
     background: #fdecea;
     color: #b0362b;
 }
 
-.mp-goals dl {
-    display: grid;
-    grid-template-columns: 1fr 1fr 2fr;
-    gap: 10px;
+.mp-left .mp-bar {
+    height: 7px;
+    margin: 6px 0;
+    overflow: hidden;
+    border-radius: 7px;
+    background: #e8eef5;
 }
 
-.mp-goals dt {
-    color: #6a7a8d;
-    font-size: 0.7rem;
+.mp-left .mp-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 7px;
+    background: linear-gradient(90deg, #0750c4, #2f86ee);
 }
 
-.mp-goals dd {
+.mp-left .is-done p strong {
+    color: #17713f;
     font-size: 1rem;
-    font-weight: 700;
 }
 
-.mp-goals dd small {
-    color: #6a7a8d;
-    font-size: 0.74rem;
-    font-weight: 400;
+.mp-left .is-done .mp-bar i {
+    background: #2e9e63;
+}
+
+.mp-left .is-empty span {
+    display: block;
+    color: #98a7b8;
+    font-size: 0.85rem;
+    line-height: 1.5rem;
 }
 
 /* Funil em trapézios, com as taxas ao lado e a legenda embaixo. */
@@ -5770,12 +5889,6 @@
     padding: 12px 16px;
 }
 
-@media (max-width: 1100px) {
-    .mp-goals li {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-    }
-}
-
 @media (max-width: 760px) {
     .mp-funnel {
         padding: 12px 10px 8px;
@@ -5791,18 +5904,45 @@
         margin-left: 0;
     }
 
-    .mp-goals li {
-        grid-template-columns: minmax(0, 1fr) auto;
+    .mp-week {
+        grid-template-columns: 1fr;
     }
 
-    .mp-goals .mp-goal-progress,
-    .mp-goals dl {
+    .mp-left,
+    .mp-left tbody {
+        display: block;
+    }
+
+    .mp-left thead {
+        display: none;
+    }
+
+    .mp-left tbody tr {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        padding: 10px 0;
+    }
+
+    .mp-left tbody th,
+    .mp-left tbody td {
+        padding: 4px 14px;
+    }
+
+    .mp-left tbody th,
+    .mp-left tbody td:last-child {
         grid-column: 1 / -1;
     }
 
-    .mp-goals .mp-tag {
-        grid-column: 2;
-        grid-row: 1;
+    .mp-left tbody td {
+        border-left: 0;
+    }
+
+    .mp-left tbody td::before {
+        display: block;
+        color: #6a7a8d;
+        content: attr(data-label);
+        font-size: 0.7rem;
+        font-weight: 600;
     }
 
     .mp-totals {
