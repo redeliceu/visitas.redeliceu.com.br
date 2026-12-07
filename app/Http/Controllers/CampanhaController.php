@@ -44,7 +44,14 @@ class CampanhaController extends Controller
         // Sellers only see their own goal and progress (D-025).
         $ownSellerIds = $this->sellerScope->applies($user) ? $this->sellerScope->sellerIds($user) : null;
         $numbers = GoalProgress::showsNumbers($user);
-        $unitData = $visibleUnits->map(function (Unidade $unit) use ($campaigns, $reportService, $user, $today, $ownSellerIds, $numbers): array {
+        // Metas de conversão: só o master edita (D-050).
+        $conversionGoals = $user->isMaster()
+            ? Unidade::query()
+                ->whereIn('id', $visibleUnits->modelKeys())
+                ->get(['id', ...array_values(Unidade::CONVERSION_GOALS)])
+                ->mapWithKeys(fn (Unidade $unit): array => [$unit->id => $unit->conversionGoals()])
+            : collect();
+        $unitData = $visibleUnits->map(function (Unidade $unit) use ($campaigns, $reportService, $user, $today, $ownSellerIds, $numbers, $conversionGoals): array {
             /** @var Campanha|null $campaign */
             $campaign = $campaigns->get($unit->id);
             $summary = ['leads' => 0, 'appointments' => 0, 'visits' => 0, 'sales' => 0];
@@ -105,6 +112,7 @@ class CampanhaController extends Controller
                 ] : null,
                 'sellers' => $sellers,
                 'summary' => $summary,
+                'conversion_goals' => $conversionGoals->get($unit->id),
             ];
         });
 
@@ -178,6 +186,31 @@ class CampanhaController extends Controller
         });
 
         return back()->with('success', 'Meta individual atualizada.');
+    }
+
+    public function updateConversionGoals(Request $request, Unidade $unidade): RedirectResponse
+    {
+        $rule = ['nullable', 'numeric', 'gt:0', 'max:100', 'decimal:0,1'];
+        $data = $request->validate([
+            'appointments' => $rule,
+            'visits' => $rule,
+            'sales' => $rule,
+            'todas' => ['nullable', 'boolean'],
+        ]);
+        $values = [];
+
+        foreach (Unidade::CONVERSION_GOALS as $stage => $column) {
+            $values[$column] = $data[$stage] ?? null;
+        }
+
+        Unidade::query()
+            ->where('ativo', true)
+            ->when(! ($data['todas'] ?? false), fn (Builder $query) => $query->whereKey($unidade->id))
+            ->update($values);
+
+        return back()->with('success', ($data['todas'] ?? false)
+            ? 'Metas de conversão salvas em todas as unidades.'
+            : 'Metas de conversão salvas.');
     }
 
     /**

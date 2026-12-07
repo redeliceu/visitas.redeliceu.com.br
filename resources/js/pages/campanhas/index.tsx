@@ -24,6 +24,7 @@ type CampaignUnit = {
     nome: string;
     campaign: Campaign | null;
     sellers: SellerGoal[];
+    conversion_goals: ConversionGoals | null;
     summary: {
         leads: number;
         appointments: number;
@@ -45,6 +46,74 @@ type CampaignData = {
     meta: string;
 };
 type GoalData = { vendedor_id: string; meta: string };
+type ConversionGoals = {
+    appointments: number | null;
+    visits: number | null;
+    sales: number | null;
+};
+
+const CONVERSION_FIELDS: Array<[keyof ConversionGoals, string]> = [
+    ['appointments', 'Lead → agendamento (%)'],
+    ['visits', 'Agendamento → visita (%)'],
+    ['sales', 'Visita → matrícula (%)'],
+];
+
+function ConversionGoalEditor({ unit }: { unit: CampaignUnit }) {
+    const goals = unit.conversion_goals;
+    const form = useForm({
+        appointments: String(goals?.appointments ?? ''),
+        visits: String(goals?.visits ?? ''),
+        sales: String(goals?.sales ?? ''),
+        todas: false,
+    });
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        form.put(`/campanhas/conversao/${unit.id}`, { preserveScroll: true });
+    }
+
+    return (
+        <form className="es-panel es-campaign-form" onSubmit={submit}>
+            <h3>Metas de conversão do funil</h3>
+            <p className="es-sub">
+                {unit.nome} · deixe em branco para não comparar a etapa.
+            </p>
+            <div className="es-campaign-fields">
+                {CONVERSION_FIELDS.map(([key, label]) => (
+                    <Field error={form.errors[key]} key={key} label={label}>
+                        <input
+                            max="100"
+                            min="0.1"
+                            onChange={(event) =>
+                                form.setData(key, event.target.value)
+                            }
+                            step="0.1"
+                            type="number"
+                            value={form.data[key]}
+                        />
+                    </Field>
+                ))}
+            </div>
+            <label className="mp-check">
+                <input
+                    checked={form.data.todas}
+                    onChange={(event) =>
+                        form.setData('todas', event.target.checked)
+                    }
+                    type="checkbox"
+                />
+                Usar estes valores em todas as unidades
+            </label>
+            <button
+                className="btn btn-primary"
+                disabled={form.processing}
+                type="submit"
+            >
+                {form.processing ? 'Salvando...' : 'Salvar metas de conversão'}
+            </button>
+        </form>
+    );
+}
 
 function CampaignEditor({ unit }: { unit: CampaignUnit }) {
     const form = useForm<CampaignData>({
@@ -185,6 +254,8 @@ export default function Campaigns({
 }: Props) {
     // Só o master define metas e vê os números; os demais, o percentual (D-048).
     const canManage = auth.user?.role === 'master';
+    // Gestor vê os números das próprias unidades, sem editar (D-049).
+    const showNumbers = canManage || auth.user?.role === 'gestor';
     const sellerView = auth.user?.role === 'atendimento';
 
     return (
@@ -208,10 +279,10 @@ export default function Campaigns({
                 const campaign = unit.campaign;
                 const sales = unit.summary.sales ?? 0;
                 const progress =
-                    canManage && campaign?.meta && campaign.meta > 0
+                    showNumbers && campaign?.meta && campaign.meta > 0
                         ? Math.min(100, (sales / campaign.meta) * 100)
                         : (campaign?.progresso ?? 0);
-                const progressLabel = canManage
+                const progressLabel = showNumbers
                     ? `${progress.toFixed(1).replace('.', ',')}%`
                     : campaign?.progresso == null
                       ? 'Meta não definida'
@@ -229,7 +300,7 @@ export default function Campaigns({
                                 </div>
                                 <div className="es-panel es-campaign-pad">
                                     <div className="es-grid">
-                                        {canManage && (
+                                        {showNumbers && (
                                             <>
                                                 <div className="es-stat">
                                                     <small>
@@ -256,7 +327,7 @@ export default function Campaigns({
                                             </small>
                                             <strong>{progressLabel}</strong>
                                         </div>
-                                        {canManage && (
+                                        {showNumbers && (
                                             <div className="es-stat">
                                                 <small>Faltam</small>
                                                 <strong>
@@ -302,7 +373,7 @@ export default function Campaigns({
                                                 {unit.summary.visits}
                                             </strong>
                                         </div>
-                                        {canManage && (
+                                        {showNumbers && (
                                             <div className="es-stat">
                                                 <small>Matrículas</small>
                                                 <strong>{sales}</strong>
@@ -343,7 +414,9 @@ export default function Campaigns({
                                                         {seller.progresso ===
                                                         null
                                                             ? 'Meta não definida'
-                                                            : `${seller.progresso}% da meta`}
+                                                            : showNumbers
+                                                              ? `${seller.sales} de ${seller.meta} · ${seller.progresso}%`
+                                                              : `${seller.progresso}% da meta`}
                                                     </span>
                                                 </div>
                                             ))}
@@ -358,7 +431,14 @@ export default function Campaigns({
                             </>
                         )}
                         {canManage ? (
-                            <CampaignEditor unit={unit} />
+                            <>
+                                <CampaignEditor unit={unit} />
+                                {/* A chave refaz o formulário quando os valores salvos mudam. */}
+                                <ConversionGoalEditor
+                                    key={JSON.stringify(unit.conversion_goals)}
+                                    unit={unit}
+                                />
+                            </>
                         ) : (
                             !campaign && (
                                 <p className="es-sub es-campaign-form">

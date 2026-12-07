@@ -21,7 +21,7 @@ class CampaignReportingTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_only_master_defines_goals_and_others_see_only_the_percentage(): void
+    public function test_only_master_defines_goals_and_sellers_see_only_the_percentage(): void
     {
         $unit = Unidade::query()->create(['nome' => 'Unidade Norte']);
         $otherUnit = Unidade::query()->create(['nome' => 'Unidade Sul']);
@@ -73,24 +73,33 @@ class CampaignReportingTest extends TestCase
         $this->post(route('campanhas.metas.store', $campaign), ['vendedor_id' => $seller->id, 'meta' => 1])
             ->assertForbidden();
 
+        // D-049: o gestor vê os números da própria unidade, no menu Metas e no painel.
         $this->get(route('campanhas.index'))
             ->assertInertia(fn (Assert $page) => $page
                 ->has('units', 1)
+                ->where('units.0.campaign.meta', 80)
+                ->where('units.0.summary.sales', 0)
+                ->where('units.0.sellers.0.meta', 20)
+                ->where('units.0.sellers.0.sales', 0));
+
+        $this->get(route('home'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('painel-gestor')
+                ->where('goals.0.campanha.meta', 80));
+
+        $attendant = User::factory()->create(['role' => User::ROLE_ATENDIMENTO]);
+        $attendant->unidades()->attach($unit);
+        $seller->update(['user_id' => $attendant->id]);
+
+        $this->actingAs($attendant)->get(route('campanhas.index'))
+            ->assertInertia(fn (Assert $page) => $page
                 ->where('units.0.campaign.meta', null)
                 ->where('units.0.campaign.progresso', 0)
                 ->where('units.0.summary.sales', null)
                 ->where('units.0.sellers.0.meta', null)
                 ->where('units.0.sellers.0.sales', null)
                 ->where('units.0.sellers.0.progresso', 0));
-
-        $this->get(route('home'))
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('campaigns.0.meta', null)
-                ->where('campaigns.0.sales', null)
-                ->where('campaigns.0.expected_sales', null)
-                ->where('campaigns.0.pace_difference', null)
-                ->where('campaigns.0.progresso', 0)
-                ->where('campaigns.0.has_goal', true));
+        $this->actingAs($gestor);
 
         $this->get(route('campanhas.index', ['unidade_id' => $otherUnit->id]))
             ->assertNotFound();
@@ -205,9 +214,8 @@ class CampaignReportingTest extends TestCase
         $this->actingAs($user)
             ->get(route('home'))
             ->assertInertia(fn (Assert $page) => $page
-                ->component('home')
-                ->where('metrics.leads', 1)
-                ->has('unitRows', 1));
+                ->component('painel-gestor')
+                ->has('goals', 1));
 
         $this->get(route('relatorios.index', [
             'unidade_id' => $otherUnit->id,

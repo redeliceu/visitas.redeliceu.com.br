@@ -5,14 +5,18 @@ namespace App\Support;
 use App\Models\User;
 
 /**
- * Números de metas e missões (meta, realizado e restante) são só do master;
- * os demais perfis recebem apenas o percentual (D-048).
+ * Números de metas (meta, realizado e restante) vão para o master e para o
+ * gestor; o vendedor recebe apenas o percentual (D-048, D-049).
  */
 class GoalProgress
 {
+    /**
+     * Telas de metas: só use com dados já limitados às unidades do usuário
+     * (UnitAccess). Nos desafios, que cruzam unidades, filtre por unidade.
+     */
     public static function showsNumbers(User $user): bool
     {
-        return $user->isMaster();
+        return $user->isMaster() || $user->role === User::ROLE_GESTOR;
     }
 
     /**

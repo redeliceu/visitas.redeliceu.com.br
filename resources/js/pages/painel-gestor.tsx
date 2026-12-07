@@ -1,0 +1,672 @@
+import { router } from '@inertiajs/react';
+import VisitLayout from '@/components/visitas/VisitLayout';
+import type { Auth } from '@/types/auth';
+
+type Unit = { id: number; nome: string };
+type View = 'semana' | 'mes';
+type Period = {
+    tipo: View;
+    inicio: string;
+    fim: string;
+    ate: string;
+    parcial: boolean;
+    anterior_inicio: string;
+    anterior_fim: string;
+    nav_anterior: string;
+    nav_proximo: string | null;
+};
+type Goal = {
+    unidade_id: number;
+    unidade: string;
+    campanha: {
+        inicio: string;
+        fim: string;
+        meta: number | null;
+        realizado: number;
+        faltam: number | null;
+        progresso: number | null;
+        esperado: number | null;
+        diferenca: number | null;
+        projecao: number | null;
+        dias_restantes: number;
+        matriculas_por_semana: number | null;
+        visitas_por_semana: number | null;
+    } | null;
+};
+type Volumes = {
+    leads: number;
+    appointments: number;
+    visits: number;
+    sales: number;
+};
+type Rate = { feitos: number; total: number };
+type ConversionGoals = {
+    appointments: number | null;
+    visits: number | null;
+    sales: number | null;
+};
+type LeadSources = {
+    origens: Array<{ origem: string; total: number }>;
+    sem_data: number;
+};
+type Rates = { agendou: Rate; compareceu: Rate; matriculou: Rate };
+type Seller = Volumes &
+    Rates & {
+        id: number;
+        nome: string;
+        unidade: string;
+        ativo: boolean;
+        retornos_atrasados: number;
+        meta: number | null;
+        meta_realizado: number;
+        progresso: number | null;
+    };
+type Bucket = Volumes & { inicio: string; fim: string; parcial: boolean };
+type Props = {
+    auth: Auth;
+    units: Unit[];
+    selectedUnitId: number | null;
+    period: Period;
+    goals: Goal[];
+    overall: Volumes;
+    leadSources: LeadSources;
+    conversionGoals: ConversionGoals;
+    conversionGoalsDiffer: boolean;
+    totals: { current: Volumes; previous: Volumes };
+    team: Seller[];
+    teamTotal: Rates;
+    unassigned: { leads: number; appointments: number; visits: number };
+    trend: Bucket[];
+};
+
+/** Abaixo disto a taxa é pouco confiável. */
+const SMALL_SAMPLE = 5;
+
+const METRICS: Array<[keyof Volumes, string]> = [
+    ['leads', 'Leads'],
+    ['appointments', 'Agendamentos'],
+    ['visits', 'Visitas'],
+    ['sales', 'Matrículas'],
+];
+
+const brDate = (value: string) => value.split('-').reverse().join('/');
+const shortDate = (value: string) => brDate(value).slice(0, 5);
+const monthName = (value: string, month: 'short' | 'long') =>
+    new Date(`${value}T12:00:00`).toLocaleDateString('pt-BR', {
+        month,
+        ...(month === 'long' ? { year: 'numeric' } : {}),
+    });
+const percent = ({ feitos, total }: Rate) =>
+    total ? Math.round((feitos / total) * 100) : null;
+const plural = (value: number, one: string, many: string) =>
+    `${value} ${value === 1 ? one : many}`;
+
+function PeriodPicker({
+    period,
+    selectedUnitId,
+}: {
+    period: Period;
+    selectedUnitId: number | null;
+}) {
+    function open(view: View, date: string | null) {
+        router.get(
+            window.location.pathname,
+            {
+                ...(selectedUnitId ? { unidade_id: selectedUnitId } : {}),
+                periodo: view,
+                ...(date ? { data: date } : {}),
+            },
+            { preserveScroll: true, replace: true },
+        );
+    }
+
+    const label =
+        period.tipo === 'mes'
+            ? monthName(period.inicio, 'long')
+            : `${shortDate(period.inicio)} a ${brDate(period.fim)}`;
+
+    return (
+        <div className="mp-period">
+            <div aria-label="Visão" className="db-segments" role="group">
+                {(
+                    [
+                        ['semana', 'Semana'],
+                        ['mes', 'Mês'],
+                    ] as Array<[View, string]>
+                ).map(([view, text]) => (
+                    <button
+                        aria-pressed={period.tipo === view}
+                        className={period.tipo === view ? 'active' : undefined}
+                        key={view}
+                        onClick={() => open(view, null)}
+                        type="button"
+                    >
+                        {text}
+                    </button>
+                ))}
+            </div>
+            <div className="mp-nav">
+                <button
+                    aria-label="Período anterior"
+                    onClick={() => open(period.tipo, period.nav_anterior)}
+                    type="button"
+                >
+                    <i aria-hidden="true" className="fas fa-chevron-left" />
+                </button>
+                <strong>
+                    {label}
+                    {period.parcial && <small> em andamento</small>}
+                </strong>
+                <button
+                    aria-label="Próximo período"
+                    disabled={!period.nav_proximo}
+                    onClick={() => open(period.tipo, period.nav_proximo)}
+                    type="button"
+                >
+                    <i aria-hidden="true" className="fas fa-chevron-right" />
+                </button>
+            </div>
+        </div>
+    );
+}
+
+/** Uma linha por unidade: meta, ritmo e o que falta fazer. */
+function GoalRow({ goal }: { goal: Goal }) {
+    const campaign = goal.campanha;
+
+    if (!campaign || campaign.meta === null) {
+        return (
+            <li>
+                <div className="mp-goal-name">
+                    <strong>{goal.unidade}</strong>
+                </div>
+                <span className="mp-goal-empty">
+                    {campaign
+                        ? 'Campanha sem meta definida.'
+                        : 'Sem campanha configurada.'}
+                </span>
+            </li>
+        );
+    }
+
+    const difference = campaign.diferenca;
+    const tone = difference === null ? 'idle' : difference >= 0 ? 'ok' : 'late';
+    const weekly = campaign.matriculas_por_semana;
+
+    return (
+        <li>
+            <div className="mp-goal-name">
+                <strong>{goal.unidade}</strong>
+                <small>
+                    {shortDate(campaign.inicio)} a {brDate(campaign.fim)}
+                </small>
+            </div>
+            <div className="mp-goal-progress">
+                <p>
+                    <span>
+                        <strong>{campaign.realizado}</strong> de {campaign.meta}
+                    </span>
+                    <b>{campaign.progresso}%</b>
+                </p>
+                <div
+                    aria-label={`Meta atingida: ${campaign.progresso}%`}
+                    className="db-goal-bar"
+                    role="img"
+                >
+                    <span style={{ width: `${campaign.progresso}%` }} />
+                </div>
+            </div>
+            <span className={`mp-tag is-${tone}`}>
+                {difference === null
+                    ? 'Não iniciada'
+                    : difference >= 0
+                      ? `No ritmo (${difference > 0 ? `+${difference}` : '0'})`
+                      : `${-difference} abaixo do ritmo`}
+            </span>
+            <dl>
+                <div>
+                    <dt>Faltam</dt>
+                    <dd>{campaign.faltam}</dd>
+                </div>
+                <div title="Total esperado no fim, mantido o ritmo atual">
+                    <dt>Projeção</dt>
+                    <dd>{campaign.projecao ?? '—'}</dd>
+                </div>
+                <div title="Necessário por semana para bater a meta; as visitas usam a conversão atual">
+                    <dt>Por semana</dt>
+                    <dd>
+                        {weekly ?? '—'}
+                        {campaign.visitas_por_semana !== null && (
+                            <small>
+                                {' '}
+                                · {campaign.visitas_por_semana} visitas
+                            </small>
+                        )}
+                    </dd>
+                </div>
+            </dl>
+        </li>
+    );
+}
+
+/** Largura (%) de cada divisa do funil, do topo à base. */
+const FUNNEL_SHAPE = [100, 74, 59, 46, 34];
+
+const SOURCE_LABELS: Record<string, string> = {
+    'Planilha Google': 'planilha Google',
+    Manual: 'cadastro no sistema',
+    API: 'formulários (API)',
+    'Importação histórica': 'importação histórica',
+};
+
+const share = (part: number, whole: number) =>
+    whole
+        ? `${((part / whole) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+        : '—';
+
+/** Acumulado da unidade em funil, com a legenda do que cada etapa conta. */
+function OverallFunnel({
+    overall,
+    sources,
+    goals,
+    goalsDiffer,
+}: {
+    overall: Volumes;
+    sources: LeadSources;
+    goals: ConversionGoals;
+    goalsDiffer: boolean;
+}) {
+    return (
+        <>
+            <ol className="mp-funnel">
+                {METRICS.map(([key, label], index) => {
+                    const top = (100 - FUNNEL_SHAPE[index]) / 2;
+                    const bottom = (100 - FUNNEL_SHAPE[index + 1]) / 2;
+                    const previous = index ? overall[METRICS[index - 1][0]] : 0;
+                    const goal = key === 'leads' ? null : goals[key];
+                    // Compara com a mesma casa decimal que aparece na tela.
+                    const reached =
+                        goal !== null &&
+                        previous > 0 &&
+                        Math.round((overall[key] / previous) * 1000) / 10 >=
+                            goal;
+
+                    return (
+                        <li key={key}>
+                            <div
+                                className="mp-funnel-step"
+                                style={{
+                                    clipPath: `polygon(${top}% 0, ${100 - top}% 0, ${100 - bottom}% 100%, ${bottom}% 100%)`,
+                                }}
+                            >
+                                <span>{label}</span>
+                                <strong>
+                                    {overall[key].toLocaleString('pt-BR')}
+                                </strong>
+                            </div>
+                            {index === 0 ? (
+                                <p>
+                                    <small>Topo do funil</small>
+                                </p>
+                            ) : (
+                                <p>
+                                    <b>
+                                        {share(overall[key], previous)}
+                                        {goal !== null && previous > 0 && (
+                                            <em
+                                                className={
+                                                    reached ? 'ok' : 'late'
+                                                }
+                                            >
+                                                meta{' '}
+                                                {goal.toLocaleString('pt-BR')}%{' '}
+                                                <i
+                                                    aria-label={
+                                                        reached
+                                                            ? 'atingida'
+                                                            : 'não atingida'
+                                                    }
+                                                    className={`fas ${reached ? 'fa-check' : 'fa-xmark'}`}
+                                                    role="img"
+                                                />
+                                            </em>
+                                        )}
+                                    </b>
+                                    <small>
+                                        {share(overall[key], overall.leads)} do
+                                        total
+                                    </small>
+                                </p>
+                            )}
+                        </li>
+                    );
+                })}
+            </ol>
+            <div className="mp-legend">
+                <p>
+                    <b>Leads:</b> todos os contatos das famílias com data de
+                    entrada
+                    {sources.origens.length > 0 &&
+                        ` (${sources.origens
+                            .map(
+                                (item) =>
+                                    `${item.total.toLocaleString('pt-BR')} de ${SOURCE_LABELS[item.origem] ?? item.origem}`,
+                            )
+                            .join(', ')})`}
+                    .
+                    {sources.sem_data > 0 &&
+                        ` ${plural(sources.sem_data, 'lead sem data fica', 'leads sem data ficam')} de fora.`}
+                </p>
+                <p>
+                    <b>Agendamentos e visitas:</b> registros do sistema até
+                    hoje, em qualquer situação. <b>Matrículas:</b> visitas
+                    matriculadas e leads marcados como "Matriculado".
+                </p>
+                {goalsDiffer && (
+                    <p>
+                        As unidades têm metas de conversão diferentes: escolha
+                        uma no topo para compará-las.
+                    </p>
+                )}
+            </div>
+        </>
+    );
+}
+
+/** Números do período com a evolução em miniatura ao lado. */
+function Totals({
+    totals,
+    trend,
+    view,
+}: {
+    totals: Props['totals'];
+    trend: Bucket[];
+    view: View;
+}) {
+    return (
+        <dl className="mp-totals">
+            {METRICS.map(([key, label]) => {
+                const change = totals.current[key] - totals.previous[key];
+                const max = Math.max(1, ...trend.map((item) => item[key]));
+
+                return (
+                    <div key={key}>
+                        <dt>{label}</dt>
+                        <dd>
+                            {totals.current[key]}
+                            {change !== 0 && (
+                                <small
+                                    className={
+                                        change > 0
+                                            ? 'up'
+                                            : change < 0
+                                              ? 'down'
+                                              : undefined
+                                    }
+                                    title={`Antes: ${totals.previous[key]}`}
+                                >
+                                    {change > 0 ? `+${change}` : change}
+                                </small>
+                            )}
+                        </dd>
+                        <dd
+                            aria-label={`Evolução: ${trend.map((item) => item[key]).join(', ')}`}
+                            className="mp-spark"
+                            role="img"
+                        >
+                            {trend.map((item) => (
+                                <i
+                                    className={
+                                        item.parcial ? 'is-partial' : undefined
+                                    }
+                                    key={item.inicio}
+                                    style={{
+                                        height: `${Math.max(6, (item[key] / max) * 100)}%`,
+                                    }}
+                                    title={`${view === 'mes' ? monthName(item.inicio, 'long') : `${shortDate(item.inicio)} a ${shortDate(item.fim)}`}: ${item[key]}`}
+                                />
+                            ))}
+                        </dd>
+                    </div>
+                );
+            })}
+        </dl>
+    );
+}
+
+function RateCell({ label, rate }: { label: string; rate: Rate }) {
+    const value = percent(rate);
+    const few = rate.total > 0 && rate.total < SMALL_SAMPLE;
+
+    return (
+        <td
+            className={few ? 'mp-few' : undefined}
+            data-label={label}
+            title={few ? 'Poucos dados' : undefined}
+        >
+            <b>{value === null ? '—' : `${value}%`}</b>
+            {value !== null && (
+                <small>
+                    {rate.feitos}/{rate.total}
+                    {few && '*'}
+                </small>
+            )}
+        </td>
+    );
+}
+
+function Team({
+    team,
+    total,
+    totals,
+    unassigned,
+    showUnit,
+}: {
+    team: Seller[];
+    total: Rates;
+    totals: Volumes;
+    unassigned: Props['unassigned'];
+    showUnit: boolean;
+}) {
+    if (team.length === 0) {
+        return <p className="db-unit-empty">Nenhum vendedor nesta unidade.</p>;
+    }
+
+    const missing = [
+        unassigned.leads && plural(unassigned.leads, 'lead', 'leads'),
+        unassigned.appointments &&
+            plural(unassigned.appointments, 'agendamento', 'agendamentos'),
+        unassigned.visits && plural(unassigned.visits, 'visita', 'visitas'),
+    ].filter(Boolean);
+
+    return (
+        <>
+            <div className="mp-table-wrap">
+                <table className="mp-team">
+                    <thead>
+                        <tr>
+                            <th>Vendedor</th>
+                            <th>Leads</th>
+                            <th title="Dos leads do período, quantos agendaram">
+                                Agendou
+                            </th>
+                            <th title="Dos agendamentos até hoje, quantos compareceram">
+                                Compareceu
+                            </th>
+                            <th title="Das visitas do período, quantas viraram matrícula">
+                                Matriculou
+                            </th>
+                            <th>Matrículas</th>
+                            <th title="Retornos atrasados hoje">Atrasados</th>
+                            <th>Meta</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {team.map((seller) => (
+                            <tr key={seller.id}>
+                                <th scope="row">
+                                    {seller.nome}
+                                    {showUnit && (
+                                        <small>{seller.unidade}</small>
+                                    )}
+                                    {!seller.ativo && <small>Inativo</small>}
+                                </th>
+                                <td data-label="Leads">
+                                    <b>{seller.leads}</b>
+                                </td>
+                                <RateCell
+                                    label="Agendou"
+                                    rate={seller.agendou}
+                                />
+                                <RateCell
+                                    label="Compareceu"
+                                    rate={seller.compareceu}
+                                />
+                                <RateCell
+                                    label="Matriculou"
+                                    rate={seller.matriculou}
+                                />
+                                <td data-label="Matrículas">
+                                    <b>{seller.sales}</b>
+                                </td>
+                                <td data-label="Retornos atrasados">
+                                    <b
+                                        className={
+                                            seller.retornos_atrasados
+                                                ? 'mp-late'
+                                                : undefined
+                                        }
+                                    >
+                                        {seller.retornos_atrasados}
+                                    </b>
+                                </td>
+                                <td data-label="Meta">
+                                    {seller.meta === null ? (
+                                        <small>Sem meta</small>
+                                    ) : (
+                                        <>
+                                            <b>{seller.progresso}%</b>
+                                            <small>
+                                                {seller.meta_realizado} de{' '}
+                                                {seller.meta}
+                                            </small>
+                                        </>
+                                    )}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th scope="row">Total</th>
+                            <td data-label="Leads">
+                                <b>{totals.leads}</b>
+                            </td>
+                            <RateCell label="Agendou" rate={total.agendou} />
+                            <RateCell
+                                label="Compareceu"
+                                rate={total.compareceu}
+                            />
+                            <RateCell
+                                label="Matriculou"
+                                rate={total.matriculou}
+                            />
+                            <td data-label="Matrículas">
+                                <b>{totals.sales}</b>
+                            </td>
+                            <td />
+                            <td />
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            <p className="mp-note">
+                Taxas sobre os registros do próprio período; podem subir nos
+                próximos dias. * Poucos dados (menos de {SMALL_SAMPLE}).
+                {missing.length > 0 && ` Sem vendedor: ${missing.join(', ')}.`}
+            </p>
+        </>
+    );
+}
+
+export default function ManagerPanel({
+    auth,
+    units,
+    selectedUnitId,
+    period,
+    goals,
+    overall,
+    leadSources,
+    conversionGoals,
+    conversionGoalsDiffer,
+    totals,
+    team,
+    teamTotal,
+    unassigned,
+    trend,
+}: Props) {
+    if (!auth.user) {
+        return null;
+    }
+
+    return (
+        <VisitLayout
+            active="home"
+            auth={auth}
+            preservedQuery={{ periodo: period.tipo, data: period.inicio }}
+            selectedUnitId={selectedUnitId}
+            title="Painel do gestor"
+            units={units}
+        >
+            <section className="mp-card">
+                <header>
+                    <h2>Meta da campanha</h2>
+                </header>
+                <ul className="mp-goals">
+                    {goals.map((goal) => (
+                        <GoalRow goal={goal} key={goal.unidade_id} />
+                    ))}
+                </ul>
+            </section>
+
+            <section className="mp-card">
+                <header>
+                    <h2>
+                        Visão geral <small>acumulado histórico</small>
+                    </h2>
+                </header>
+                <OverallFunnel
+                    goals={conversionGoals}
+                    goalsDiffer={conversionGoalsDiffer}
+                    overall={overall}
+                    sources={leadSources}
+                />
+            </section>
+
+            <section className="mp-card">
+                <header>
+                    <h2>
+                        Desempenho{' '}
+                        <small
+                            title={`Comparado com ${brDate(period.anterior_inicio)} a ${brDate(period.anterior_fim)}`}
+                        >
+                            vs. período anterior
+                        </small>
+                    </h2>
+                    <PeriodPicker
+                        period={period}
+                        selectedUnitId={selectedUnitId}
+                    />
+                </header>
+                <Totals totals={totals} trend={trend} view={period.tipo} />
+                <Team
+                    showUnit={!selectedUnitId && units.length > 1}
+                    team={team}
+                    total={teamTotal}
+                    totals={totals.current}
+                    unassigned={unassigned}
+                />
+            </section>
+        </VisitLayout>
+    );
+}

@@ -16,12 +16,22 @@ use Illuminate\Support\Carbon;
  * @property ?Carbon $planilha_importada_em
  * @property ?int $meta_semanal
  * @property ?int $meta_mensal
+ * @property ?float $meta_conv_agendamento
+ * @property ?float $meta_conv_visita
+ * @property ?float $meta_conv_matricula
  */
 class Unidade extends Model
 {
     protected $fillable = [
         'nome',
         'ativo',
+    ];
+
+    /** Coluna da meta de conversão de cada etapa do funil (D-050). */
+    public const CONVERSION_GOALS = [
+        'appointments' => 'meta_conv_agendamento',
+        'visits' => 'meta_conv_visita',
+        'sales' => 'meta_conv_matricula',
     ];
 
     /**
@@ -38,9 +48,24 @@ class Unidade extends Model
             'ativo' => 'boolean',
             'meta_semanal' => 'integer',
             'meta_mensal' => 'integer',
+            'meta_conv_agendamento' => 'float',
+            'meta_conv_visita' => 'float',
+            'meta_conv_matricula' => 'float',
             'sellflux_token' => 'encrypted',
             'sellflux_token_updated_at' => 'datetime',
             'planilha_importada_em' => 'datetime',
+        ];
+    }
+
+    /**
+     * @return array{appointments: float|null, visits: float|null, sales: float|null}
+     */
+    public function conversionGoals(): array
+    {
+        return [
+            'appointments' => $this->meta_conv_agendamento,
+            'visits' => $this->meta_conv_visita,
+            'sales' => $this->meta_conv_matricula,
         ];
     }
 

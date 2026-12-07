@@ -256,7 +256,7 @@ class DesafiosTest extends TestCase
         $this->assertModelMissing($comment);
     }
 
-    public function test_only_master_receives_the_numbers_of_a_mission(): void
+    public function test_manager_receives_mission_numbers_only_for_own_units(): void
     {
         $desafio = $this->challenge(Desafio::TIPO_CORRIDA, 4);
         $desafio->update(['titulo' => 'Corrida até a Lua (4 matrículas)']);
@@ -266,6 +266,8 @@ class DesafiosTest extends TestCase
 
         $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
         $this->enroll($this->sul);
+        $this->travelTo(Carbon::parse('2026-12-08 10:00:00'));
+        $this->enroll($this->norte);
 
         $this->actingAs($gestor)->get(route('desafios.index'))
             ->assertInertia(fn (Assert $page) => $page
@@ -274,6 +276,8 @@ class DesafiosTest extends TestCase
                 ->where('challenges.0.rows.0.valor', null)
                 ->where('challenges.0.rows.0.meta', null)
                 ->where('challenges.0.rows.0.progresso', 25)
+                ->where('challenges.0.rows.1.unidade_id', $this->norte->id)
+                ->where('challenges.0.rows.1.valor', 1)
                 ->has('feed', 0));
 
         $this->get(route('desafios.show', $desafio))
@@ -285,7 +289,7 @@ class DesafiosTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('challenge.alvo', 4)
                 ->where('challenge.rows.0.valor', 1)
-                ->has('lances', 1));
+                ->has('lances', 2));
     }
 
     public function test_cancelled_challenge_gives_no_points(): void

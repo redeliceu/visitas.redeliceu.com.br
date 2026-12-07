@@ -251,7 +251,7 @@ function Funnel({ metrics, period }: { metrics: Metrics; period: string }) {
     );
 }
 
-/** Situação do ritmo; a diferença em matrículas só vai para o master (D-048). */
+/** Situação do ritmo; a diferença só vem para quem vê os números. */
 function Pace({ campaign }: { campaign: Campaign }) {
     const status = campaign.pace_status;
     const view =
@@ -418,8 +418,8 @@ export default function Home({
         return null;
     }
 
-    // Números da meta só para o master; os demais veem o percentual (D-048).
-    const showNumbers = user.role === 'master';
+    // Vendedor vê só o percentual da meta (D-048, D-049).
+    const showNumbers = user.role !== 'atendimento';
 
     return (
         <VisitLayout
@@ -506,6 +506,10 @@ export default function Home({
                 </a>
                 {user.role === 'master' && (
                     <>
+                        <a className="btn btn-secondary" href="/painel-gestor">
+                            <i className="fas fa-user-tie" aria-hidden="true" />{' '}
+                            Painel do gestor
+                        </a>
                         <a className="btn btn-secondary" href="/admin/users">
                             Gerenciar usuários
                         </a>

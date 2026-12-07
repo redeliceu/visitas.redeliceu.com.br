@@ -12,6 +12,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DesafioController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\LeadFollowUpController;
+use App\Http\Controllers\ManagerPanelController;
 use App\Http\Controllers\PlanilhaPendenciaController;
 use App\Http\Controllers\RelatorioController;
 use App\Http\Controllers\TurmaController;
@@ -72,6 +73,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         ->name('desafios.reacoes.store');
 
     Route::middleware('role:master,gestor')->group(function () {
+        Route::get('/painel-gestor', ManagerPanelController::class)->name('painel-gestor');
         Route::post('/turmas', [TurmaController::class, 'store'])->name('turmas.store');
         Route::post('/turmas/criar-em-lote', [TurmaController::class, 'bulkStore'])->name('turmas.bulk-store');
         Route::put('/turmas/{turma}', [TurmaController::class, 'update'])->name('turmas.update');
@@ -81,6 +83,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/campanhas', [CampanhaController::class, 'store'])->name('campanhas.store');
         Route::put('/campanhas/{campanha}', [CampanhaController::class, 'update'])->name('campanhas.update');
         Route::post('/campanhas/{campanha}/metas', [CampanhaController::class, 'storeSellerGoal'])->name('campanhas.metas.store');
+        Route::put('/campanhas/conversao/{unidade}', [CampanhaController::class, 'updateConversionGoals'])->name('campanhas.conversao.update');
 
         Route::post('/desafios', [DesafioController::class, 'store'])->name('desafios.store');
         Route::put('/desafios/metas', [DesafioController::class, 'updateGoals'])->name('desafios.metas.update');

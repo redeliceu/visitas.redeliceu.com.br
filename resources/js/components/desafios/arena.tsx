@@ -350,7 +350,7 @@ export function RaceTrack({
         return new Map(sorted.map((key, index) => [key, index]));
     }, [challenge.rows]);
 
-    // Quem não é master recebe só percentuais (D-048).
+    // Linhas sem número chegam só com o percentual (D-048, D-049).
     const hidden = challenge.rows.some((row) => row.valor === null);
     const total = challenge.rows.reduce(
         (sum, row) => sum + (row.valor ?? 0),
@@ -614,18 +614,22 @@ export function RaceTrack({
                                 </span>
                                 <span className="mm-lane-score">
                                     <strong>
-                                        {isRace || individual || hidden
+                                        {isRace ||
+                                        individual ||
+                                        row.valor === null
                                             ? `${Math.round(pct)}%`
                                             : row.valor}
                                     </strong>
                                     <span>
-                                        {hidden
+                                        {row.valor === null
                                             ? individual
                                                 ? 'da meta'
                                                 : isRace
                                                   ? 'da corrida'
                                                   : 'do líder'
-                                            : isRace || individual
+                                            : individual ||
+                                                (isRace &&
+                                                    challenge.alvo !== null)
                                               ? `${row.valor} de ${individual ? row.meta : challenge.alvo}`
                                               : row.valor === 1
                                                 ? singular(challenge.unidade)
