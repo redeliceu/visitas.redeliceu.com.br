@@ -289,6 +289,24 @@ class LegacyLeadImportService
                     if (! in_array($cycleId, $unitCycles, true)) {
                         $result['other_unit']++;
 
+                        // Cópia antiga sem ciclo: com ele preenchido, a
+                        // redistribuição consegue reconhecê-la (D-052). Sem o
+                        // nome do aluno, o contato pode ser de um irmão.
+                        $several = false;
+                        $copy = $row['student_key'] === '' ? null : $this->findLead(
+                            $row,
+                            $leadsById,
+                            $phoneIndex,
+                            $emailIndex,
+                            $phoneContactIndex,
+                            $emailContactIndex,
+                            $several,
+                        );
+
+                        if ($copy !== null && $copy->getAttribute('ciclo_id') === null) {
+                            $copy->forceFill(['ciclo_id' => $cycleId])->save();
+                        }
+
                         continue;
                     }
                 }
