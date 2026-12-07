@@ -246,6 +246,47 @@ class CampaignReportingTest extends TestCase
                 ->where('campaigns.0.expected_sales', 6)
                 ->where('campaigns.0.pace_difference', -5)
                 ->where('campaigns.0.pace_status', 'behind'));
+
+        // O ritmo acompanha o filtro: só o dia da matrícula pede 2 e teve 1.
+        $this->get(route('home', ['inicio' => '2026-11-03', 'fim' => '2026-11-03']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('campaigns.0.pace_inicio', '2026-11-03')
+                ->where('campaigns.0.pace_sales', 1)
+                ->where('campaigns.0.expected_sales', 2)
+                ->where('campaigns.0.pace_difference', -1)
+                ->where('campaigns.0.sales', 1));
+
+        $this->get(route('home', ['inicio' => '2026-10-01', 'fim' => '2026-10-31']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('campaigns.0.pace_status', 'outside')
+                ->where('campaigns.0.pace_difference', null));
+    }
+
+    public function test_dashboard_indicators_can_be_filtered_by_date(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-20 12:00:00'));
+        $unit = Unidade::query()->create(['nome' => 'Unidade Norte']);
+        $user = User::factory()->create(['role' => User::ROLE_MASTER]);
+        foreach (['2026-10-05', '2026-11-02', '2026-11-10'] as $date) {
+            Lead::query()->create(['unidade_id' => $unit->id, 'data' => "{$date} 10:00:00", 'responsavel' => 'Família']);
+        }
+
+        $this->actingAs($user)->get(route('home'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('metrics.leads', 3)
+                ->where('filters.inicio', null));
+
+        $this->get(route('home', ['inicio' => '2026-11-01', 'fim' => '2026-11-02']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('metrics.leads', 1)
+                ->where('unitRows.0.leads', 1)
+                ->where('filters.inicio', '2026-11-01'));
+
+        $this->get(route('home', ['fim' => '2026-10-31']))
+            ->assertInertia(fn (Assert $page) => $page->where('metrics.leads', 1));
+
+        $this->get(route('home', ['inicio' => '2026-11-10', 'fim' => '2026-11-01']))
+            ->assertSessionHasErrors('fim');
     }
 
     public function test_attendance_role_can_view_campaign_metrics_but_cannot_change_goals(): void
