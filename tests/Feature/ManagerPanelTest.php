@@ -83,6 +83,28 @@ class ManagerPanelTest extends TestCase
                 ->has('trend', 8));
     }
 
+    public function test_manager_sees_this_week_and_what_is_left_of_each_goal(): void
+    {
+        $this->unit->forceFill(['meta_semanal' => 1, 'meta_mensal' => 5])->save();
+        // Semana anterior (30/11 a 06/12) e semana atual (07 a 13/12).
+        $this->visit(null, '2026-12-02', 'Matriculado');
+        $this->visit(null, '2026-12-08', 'Matriculado');
+        $this->appointment(null, '2026-12-07', 'Compareceu');
+        $this->appointment(null, '2026-12-11', 'Agendado');
+        $this->appointment(null, '2026-12-12', 'Cancelado');
+        $this->appointment(null, '2026-12-14', 'Agendado');
+
+        // Navegar pelo período não muda a semana corrente.
+        $this->actingAs($this->manager)->get(route('painel-gestor', ['periodo' => 'mes', 'data' => '2026-11-15']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('week.agendamentos', 2)
+                ->where('week.por_vir', 1)
+                ->where('week.matriculas_anteriores', 1)
+                ->where('week.anterior_inicio', '2026-11-30')
+                ->where('goals.0.semana', ['meta' => 1, 'realizado' => 1, 'faltam' => 0])
+                ->where('goals.0.mes', ['meta' => 5, 'realizado' => 2, 'faltam' => 3]));
+    }
+
     public function test_monthly_view_overdue_returns_and_only_own_units(): void
     {
         $other = Unidade::query()->create(['nome' => 'Unidade Sul']);

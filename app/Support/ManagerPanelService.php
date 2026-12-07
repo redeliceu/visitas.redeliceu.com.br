@@ -65,14 +65,20 @@ class ManagerPanelService
             $campaignReports[(int) $campaign->unidade_id] = $this->campaignResult($user, $campaign, $today);
         }
 
+        // Semana e mês correntes, independentes do período escolhido abaixo.
+        $weekStart = $this->start(self::WEEK, $today);
+        $monthStart = $this->start(self::MONTH, $today);
+        // A lista de unidades da tela não traz as metas.
+        $shortGoals = Unidade::query()->whereIn('id', $unitIds)->get(['id', 'meta_semanal', 'meta_mensal'])->keyBy('id');
+
         return [
             'period' => $period,
-            'goals' => array_values($visible->map(fn (Unidade $unit): array => $this->goal(
-                $unit,
-                $campaigns->get($unit->id),
-                $campaignReports[$unit->id] ?? null,
-                $today,
-            ))->all()),
+            'week' => $this->week($user, $unitId, $unitIds, $weekStart, $today),
+            'goals' => array_values($visible->map(fn (Unidade $unit): array => [
+                ...$this->goal($unit, $campaigns->get($unit->id), $campaignReports[$unit->id] ?? null, $today),
+                'semana' => $this->shortGoal($shortGoals->get($unit->id)?->meta_semanal, $this->volumes($user, $unit->id, $weekStart->toDateString(), $today->toDateString())['sales']),
+                'mes' => $this->shortGoal($shortGoals->get($unit->id)?->meta_mensal, $this->volumes($user, $unit->id, $monthStart->toDateString(), $today->toDateString())['sales']),
+            ])->all()),
             // Visão geral das unidades: acumulado histórico, sem o filtro de período.
             'overall' => $this->volumes($user, $unitId, '2000-01-01', $today->toDateString()),
             'leadSources' => $this->leadSources($unitIds, $today),
@@ -91,6 +97,43 @@ class ManagerPanelService
             ],
             'trend' => $this->trend($user, $unitId, $view, CarbonImmutable::parse($period['inicio']), $today),
         ];
+    }
+
+    /**
+     * Agendamentos desta semana (sem os cancelados) e matrículas da anterior.
+     *
+     * @param  list<int>  $unitIds
+     * @return array{inicio: string, fim: string, agendamentos: int, por_vir: int, anterior_inicio: string, anterior_fim: string, matriculas_anteriores: int}
+     */
+    private function week(User $user, ?int $unitId, array $unitIds, CarbonImmutable $start, CarbonImmutable $today): array
+    {
+        $end = $this->end(self::WEEK, $start);
+        $previousStart = $this->shift(self::WEEK, $start, -1);
+        $previousEnd = $this->end(self::WEEK, $previousStart);
+        $appointments = $this->inPeriod(Agendamento::query(), $unitIds, $start->toDateString(), $end->toDateString())
+            ->where('status', '!=', 'Cancelado');
+
+        return [
+            'inicio' => $start->toDateString(),
+            'fim' => $end->toDateString(),
+            'agendamentos' => (clone $appointments)->count(),
+            'por_vir' => (clone $appointments)->where('status', 'Agendado')->whereDate('data', '>=', $today->toDateString())->count(),
+            'anterior_inicio' => $previousStart->toDateString(),
+            'anterior_fim' => $previousEnd->toDateString(),
+            'matriculas_anteriores' => $this->volumes($user, $unitId, $previousStart->toDateString(), $previousEnd->toDateString())['sales'],
+        ];
+    }
+
+    /**
+     * Meta semanal ou mensal da escola (D-044) contra as matrículas feitas.
+     *
+     * @return array{meta: int|null, realizado: int, faltam: int|null}
+     */
+    private function shortGoal(?int $goal, int $sales): array
+    {
+        $goal = $goal > 0 ? $goal : null;
+
+        return ['meta' => $goal, 'realizado' => $sales, 'faltam' => $goal === null ? null : max(0, $goal - $sales)];
     }
 
     /**
