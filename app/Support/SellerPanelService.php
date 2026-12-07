@@ -334,9 +334,9 @@ class SellerPanelService
                     'inicio' => $start->toDateString(),
                     'fim' => $end->toDateString(),
                     'active' => $today->betweenIncluded($start, $end),
-                    'goal' => $goal > 0 ? $goal : null,
-                    'sales' => $sales,
-                    'expected_sales' => $expected,
+                    // Sem os números da meta: só percentual e ritmo (D-048).
+                    'progresso' => GoalProgress::percent($sales, $goal),
+                    'pace_status' => $expected === null ? null : ($sales >= $expected ? 'on_track' : 'behind'),
                 ];
             })
             ->values()

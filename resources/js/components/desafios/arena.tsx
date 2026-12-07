@@ -264,7 +264,7 @@ type Boost = { key: string; text: string; id: number };
 function useBoosts(rows: ChallengeRow[], unidade: string) {
     const previous = useRef<Map<
         string,
-        { valor: number; posicao: number }
+        { valor: number | null; progresso: number; posicao: number }
     > | null>(null);
     const [boosts, setBoosts] = useState<Boost[]>([]);
 
@@ -273,7 +273,11 @@ function useBoosts(rows: ChallengeRow[], unidade: string) {
         previous.current = new Map(
             rows.map((row) => [
                 row.key,
-                { valor: row.valor, posicao: row.posicao },
+                {
+                    valor: row.valor,
+                    progresso: row.progresso,
+                    posicao: row.posicao,
+                },
             ]),
         );
         if (!before) {
@@ -282,12 +286,20 @@ function useBoosts(rows: ChallengeRow[], unidade: string) {
         const fresh: Boost[] = [];
         rows.forEach((row) => {
             const old = before.get(row.key);
-            if (old && row.valor > old.valor) {
+            if (!old) {
+                return;
+            }
+            const gained = (row.valor ?? 0) - (old.valor ?? 0);
+            if (gained > 0 || row.progresso > old.progresso) {
                 const passed = row.posicao < old.posicao;
+                const advance =
+                    row.valor === null
+                        ? `avançou para ${row.progresso}%`
+                        : `+${gained} ${gained === 1 ? singular(unidade) : unidade}`;
                 fresh.push({
                     key: row.key,
-                    id: Date.now() + row.valor,
-                    text: `+${row.valor - old.valor} ${row.valor - old.valor === 1 ? singular(unidade) : unidade}${passed ? ' · ultrapassagem!' : ''}`,
+                    id: Date.now() + row.progresso,
+                    text: `${advance}${passed ? ' · ultrapassagem!' : ''}`,
                 });
             }
         });
@@ -338,7 +350,12 @@ export function RaceTrack({
         return new Map(sorted.map((key, index) => [key, index]));
     }, [challenge.rows]);
 
-    const total = challenge.rows.reduce((sum, row) => sum + row.valor, 0);
+    // Quem não é master recebe só percentuais (D-048).
+    const hidden = challenge.rows.some((row) => row.valor === null);
+    const total = challenge.rows.reduce(
+        (sum, row) => sum + (row.valor ?? 0),
+        0,
+    );
     const leader = challenge.rows[0];
     const leaderName = leader?.rotulo.split(' · ')[0];
     const metaTotal = challenge.rows.reduce(
@@ -347,7 +364,8 @@ export function RaceTrack({
     );
     const hits = challenge.rows.filter((row) => row.chegou).length;
     // Só o essencial: dois números e uma linha de contexto.
-    const stats: Array<{ label: string; value: string; gold?: boolean }> =
+    const leading = Boolean(leader && leader.progresso > 0);
+    const allStats: Array<{ label: string; value: string; gold?: boolean }> =
         individual
             ? [
                   {
@@ -363,21 +381,22 @@ export function RaceTrack({
             : [
                   {
                       label: 'na frente',
-                      value:
-                          leader && leader.valor > 0
-                              ? (leaderName ?? '—')
-                              : '—',
-                      gold: Boolean(leader && leader.valor > 0),
+                      value: leading ? (leaderName ?? '—') : '—',
+                      gold: leading,
                   },
                   {
                       label: `${challenge.unidade} somadas`,
                       value: String(total),
                   },
               ];
+    // O segundo número é sempre uma soma de registros.
+    const stats = hidden ? allStats.slice(0, 1) : allStats;
     const rule = individual
         ? 'Cada escola contra a própria meta'
         : isRace
-          ? `Primeira a chegar a ${challenge.alvo} ${challenge.alvo === 1 ? 'matrícula' : 'matrículas'}`
+          ? challenge.alvo === null
+              ? 'Vence quem completar a corrida primeiro'
+              : `Primeira a chegar a ${challenge.alvo} ${challenge.alvo === 1 ? 'matrícula' : 'matrículas'}`
           : `Vence quem tiver mais ${challenge.unidade}`;
 
     return (
@@ -449,15 +468,15 @@ export function RaceTrack({
                                     <span>
                                         {bySeller
                                             ? sub
-                                            : individual && row.meta
-                                              ? row.chegou
-                                                  ? `meta batida · +${challenge.pontos} pts`
-                                                  : `faltam ${row.meta - row.valor}`
-                                              : crew
-                                                ? `${crew} ${crew === 1 ? 'tripulante' : 'tripulantes'}`
-                                                : row.pontos > 0
-                                                  ? `+${row.pontos} pts`
-                                                  : ' '}
+                                            : individual && row.chegou
+                                              ? `meta batida · +${challenge.pontos} pts`
+                                              : individual && row.meta !== null
+                                                ? `faltam ${row.meta - (row.valor ?? 0)}`
+                                                : crew
+                                                  ? `${crew} ${crew === 1 ? 'tripulante' : 'tripulantes'}`
+                                                  : row.pontos > 0
+                                                    ? `+${row.pontos} pts`
+                                                    : ' '}
                                     </span>
                                 </span>
                                 <span className="mm-rail">
@@ -595,16 +614,22 @@ export function RaceTrack({
                                 </span>
                                 <span className="mm-lane-score">
                                     <strong>
-                                        {isRace || individual
+                                        {isRace || individual || hidden
                                             ? `${Math.round(pct)}%`
                                             : row.valor}
                                     </strong>
                                     <span>
-                                        {isRace || individual
-                                            ? `${row.valor} de ${individual ? row.meta : challenge.alvo}`
-                                            : row.valor === 1
-                                              ? singular(challenge.unidade)
-                                              : challenge.unidade}
+                                        {hidden
+                                            ? individual
+                                                ? 'da meta'
+                                                : isRace
+                                                  ? 'da corrida'
+                                                  : 'do líder'
+                                            : isRace || individual
+                                              ? `${row.valor} de ${individual ? row.meta : challenge.alvo}`
+                                              : row.valor === 1
+                                                ? singular(challenge.unidade)
+                                                : challenge.unidade}
                                     </span>
                                 </span>
                             </motion.li>

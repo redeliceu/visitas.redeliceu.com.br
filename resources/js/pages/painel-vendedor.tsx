@@ -64,9 +64,8 @@ type Goal = {
     inicio: string;
     fim: string;
     active: boolean;
-    goal: number | null;
-    sales: number;
-    expected_sales: number | null;
+    progresso: number | null;
+    pace_status: 'on_track' | 'behind' | null;
 };
 type Performance = {
     leads: number;
@@ -883,17 +882,7 @@ export default function SellerPanel({
                     <div className="sp-goals">
                         {activeGoals.length ? (
                             activeGoals.map((goal) => {
-                                const progress =
-                                    goal.goal && goal.goal > 0
-                                        ? Math.min(
-                                              100,
-                                              (goal.sales / goal.goal) * 100,
-                                          )
-                                        : 0;
-                                const pace =
-                                    goal.expected_sales === null
-                                        ? null
-                                        : goal.sales - goal.expected_sales;
+                                const progress = goal.progresso ?? 0;
 
                                 return (
                                     <div className="sp-goal" key={goal.id}>
@@ -903,21 +892,23 @@ export default function SellerPanel({
                                                     `${goal.unidade} · `}
                                                 {formatDate(goal.inicio)} –{' '}
                                                 {formatDate(goal.fim)} ·{' '}
-                                                {goal.goal
-                                                    ? `${goal.sales} de ${goal.goal} matrículas`
-                                                    : `${goal.sales} matrículas · meta não definida`}
+                                                {goal.progresso === null
+                                                    ? 'meta não definida'
+                                                    : `${goal.progresso}% da meta`}
                                             </span>
-                                            {pace !== null && (
+                                            {goal.pace_status !== null && (
                                                 <strong
                                                     className={
-                                                        pace >= 0
+                                                        goal.pace_status ===
+                                                        'on_track'
                                                             ? 'sp-pace-ok'
                                                             : 'sp-pace-behind'
                                                     }
                                                 >
-                                                    {pace >= 0
+                                                    {goal.pace_status ===
+                                                    'on_track'
                                                         ? 'Dentro do ritmo'
-                                                        : `${Math.abs(pace)} abaixo do ritmo`}
+                                                        : 'Abaixo do ritmo'}
                                                 </strong>
                                             )}
                                         </div>

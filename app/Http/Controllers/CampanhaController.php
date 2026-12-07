@@ -8,6 +8,7 @@ use App\Models\Unidade;
 use App\Models\User;
 use App\Models\Vendedor;
 use App\Support\CommercialReportService;
+use App\Support\GoalProgress;
 use App\Support\SellerScope;
 use App\Support\UnitAccess;
 use Illuminate\Database\Eloquent\Builder;
@@ -42,7 +43,8 @@ class CampanhaController extends Controller
         $visibleUnits = $unitId ? $units->where('id', $unitId)->values() : $units;
         // Sellers only see their own goal and progress (D-025).
         $ownSellerIds = $this->sellerScope->applies($user) ? $this->sellerScope->sellerIds($user) : null;
-        $unitData = $visibleUnits->map(function (Unidade $unit) use ($campaigns, $reportService, $user, $today, $ownSellerIds): array {
+        $numbers = GoalProgress::showsNumbers($user);
+        $unitData = $visibleUnits->map(function (Unidade $unit) use ($campaigns, $reportService, $user, $today, $ownSellerIds, $numbers): array {
             /** @var Campanha|null $campaign */
             $campaign = $campaigns->get($unit->id);
             $summary = ['leads' => 0, 'appointments' => 0, 'visits' => 0, 'sales' => 0];
@@ -68,13 +70,27 @@ class CampanhaController extends Controller
                 ->when($ownSellerIds !== null, fn (Builder $query) => $query->whereIn('id', $ownSellerIds))
                 ->orderBy('nome')
                 ->get(['id', 'nome'])
-                ->map(fn (Vendedor $seller): array => [
-                    'id' => $seller->id,
-                    'nome' => $seller->nome,
-                    'meta' => $campaign?->metasVendedores
-                        ->firstWhere('vendedor_id', $seller->id)?->meta,
-                    'sales' => $sellerResults->get($seller->id)['sales'] ?? 0,
-                ]);
+                ->map(function (Vendedor $seller) use ($campaign, $sellerResults, $numbers): array {
+                    $goal = $campaign?->metasVendedores->firstWhere('vendedor_id', $seller->id)?->meta;
+                    $sales = (int) ($sellerResults->get($seller->id)['sales'] ?? 0);
+
+                    return [
+                        'id' => $seller->id,
+                        'nome' => $seller->nome,
+                        'meta' => $numbers ? $goal : null,
+                        'sales' => $numbers ? $sales : null,
+                        'progresso' => GoalProgress::percent($sales, $goal),
+                    ];
+                });
+
+            // Sellers are measured against the sum of their own goals (D-025).
+            $goal = $ownSellerIds === null
+                ? $campaign?->meta
+                : ($campaign?->metasVendedores->whereIn('vendedor_id', $ownSellerIds)->sum('meta') ?: null);
+            $progress = GoalProgress::percent((int) $summary['sales'], $goal);
+            if (! $numbers) {
+                $summary['sales'] = null;
+            }
 
             return [
                 'id' => $unit->id,
@@ -84,11 +100,8 @@ class CampanhaController extends Controller
                     'unidade_id' => $campaign->unidade_id,
                     'inicio' => $campaign->inicio?->toDateString(),
                     'fim' => $campaign->fim?->toDateString(),
-                    'meta' => $ownSellerIds === null
-                        ? $campaign->meta
-                        : ($campaign->metasVendedores
-                            ->whereIn('vendedor_id', $ownSellerIds)
-                            ->sum('meta') ?: null),
+                    'meta' => $numbers ? $goal : null,
+                    'progresso' => $progress,
                 ] : null,
                 'sellers' => $sellers,
                 'summary' => $summary,

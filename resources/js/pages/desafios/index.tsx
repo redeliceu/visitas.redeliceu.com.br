@@ -67,7 +67,9 @@ type CrewMember = {
     vendedor_id: number;
     nome: string;
     unidade: string;
-    matriculas: number;
+    matriculas: number | null;
+    /** Em relação ao primeiro da semana. */
+    percentual: number;
     sequencia: number;
 };
 type Props = {
@@ -814,7 +816,6 @@ export default function DesafiosIndex({
     );
     const now = new Date();
     const maxPoints = Math.max(1, ...ranking.map((row) => row.pontos));
-    const maxCrew = Math.max(1, ...crew.map((member) => member.matriculas));
 
     const recentWin = useMemo(() => {
         const candidate = finished[0];
@@ -843,7 +844,7 @@ export default function DesafiosIndex({
                 (challenge) =>
                     challenge.status === 'ativo' &&
                     challenge.modo === 'geral' &&
-                    challenge.rows[0]?.valor > 0,
+                    challenge.rows[0]?.progresso > 0,
             )
             .map((challenge) => ({
                 tag: 'LIDERANÇA',
@@ -854,7 +855,7 @@ export default function DesafiosIndex({
             .flatMap((challenge) =>
                 goalHits(challenge).map((row) => ({
                     tag: 'META BATIDA',
-                    text: `${row.rotulo} bateu a meta de ${row.meta} · ${challenge.titulo}`,
+                    text: `${row.rotulo} bateu a meta${row.meta ? ` de ${row.meta}` : ''} · ${challenge.titulo}`,
                 })),
             ),
         ...(ranking[0]?.pontos > 0
@@ -1144,21 +1145,18 @@ export default function DesafiosIndex({
                                                     </span>
                                                 </span>
                                             </div>
-                                            <span className="mm-crew-total">
-                                                {member.matriculas}{' '}
-                                                {member.matriculas === 1
-                                                    ? 'matrícula'
-                                                    : 'matrículas'}{' '}
-                                                na semana
-                                            </span>
-                                            {member.matriculas / maxCrew >=
-                                            0.8 ? (
+                                            {member.matriculas !== null && (
+                                                <span className="mm-crew-total">
+                                                    {member.matriculas}{' '}
+                                                    {member.matriculas === 1
+                                                        ? 'matrícula'
+                                                        : 'matrículas'}{' '}
+                                                    na semana
+                                                </span>
+                                            )}
+                                            {member.percentual >= 80 ? (
                                                 <GoldBar
-                                                    pct={
-                                                        (member.matriculas /
-                                                            maxCrew) *
-                                                        100
-                                                    }
+                                                    pct={member.percentual}
                                                     height={8}
                                                 />
                                             ) : (
@@ -1166,7 +1164,7 @@ export default function DesafiosIndex({
                                                     <motion.span
                                                         initial={{ width: 0 }}
                                                         animate={{
-                                                            width: `${(member.matriculas / maxCrew) * 100}%`,
+                                                            width: `${member.percentual}%`,
                                                         }}
                                                         transition={{
                                                             type: 'spring',
@@ -1295,9 +1293,12 @@ export default function DesafiosIndex({
                                                                 />
                                                             </span>
                                                             <strong>
-                                                                {row.meta
-                                                                    ? `${row.valor}/${row.meta}`
-                                                                    : row.valor}
+                                                                {row.valor ===
+                                                                null
+                                                                    ? `${row.progresso}%`
+                                                                    : row.meta
+                                                                      ? `${row.valor}/${row.meta}`
+                                                                      : row.valor}
                                                             </strong>
                                                         </span>
                                                     ))}
@@ -1308,56 +1309,67 @@ export default function DesafiosIndex({
                             </section>
 
                             <aside className="mm-side">
-                                <section
-                                    className="mm-panel"
-                                    aria-label="Ao vivo"
-                                >
-                                    <h2>
-                                        <span className="mm-live-dot" /> Ao vivo
-                                    </h2>
-                                    {feed.length === 0 ? (
-                                        <p className="mm-empty">
-                                            Os lances aparecem aqui assim que
-                                            acontecem.
-                                        </p>
-                                    ) : (
-                                        <ul className="mm-feed">
-                                            <AnimatePresence initial={false}>
-                                                {feed.map((item) => (
-                                                    <motion.li
-                                                        key={item.key}
-                                                        layout
-                                                        initial={{
-                                                            x: -16,
-                                                            opacity: 0,
-                                                        }}
-                                                        animate={{
-                                                            x: 0,
-                                                            opacity: 1,
-                                                        }}
-                                                    >
-                                                        <Emoji
-                                                            name="bolt"
-                                                            size={18}
-                                                        />
-                                                        <div>
-                                                            <strong>
-                                                                {item.unidade}
-                                                            </strong>{' '}
-                                                            {item.texto}
-                                                            <small>
-                                                                {item.desafio} ·{' '}
-                                                                {relativeTime(
-                                                                    item.em,
-                                                                )}
-                                                            </small>
-                                                        </div>
-                                                    </motion.li>
-                                                ))}
-                                            </AnimatePresence>
-                                        </ul>
-                                    )}
-                                </section>
+                                {/* Lance a lance permitiria contar o realizado (D-048). */}
+                                {canManage && (
+                                    <section
+                                        className="mm-panel"
+                                        aria-label="Ao vivo"
+                                    >
+                                        <h2>
+                                            <span className="mm-live-dot" /> Ao
+                                            vivo
+                                        </h2>
+                                        {feed.length === 0 ? (
+                                            <p className="mm-empty">
+                                                Os lances aparecem aqui assim
+                                                que acontecem.
+                                            </p>
+                                        ) : (
+                                            <ul className="mm-feed">
+                                                <AnimatePresence
+                                                    initial={false}
+                                                >
+                                                    {feed.map((item) => (
+                                                        <motion.li
+                                                            key={item.key}
+                                                            layout
+                                                            initial={{
+                                                                x: -16,
+                                                                opacity: 0,
+                                                            }}
+                                                            animate={{
+                                                                x: 0,
+                                                                opacity: 1,
+                                                            }}
+                                                        >
+                                                            <Emoji
+                                                                name="bolt"
+                                                                size={18}
+                                                            />
+                                                            <div>
+                                                                <strong>
+                                                                    {
+                                                                        item.unidade
+                                                                    }
+                                                                </strong>{' '}
+                                                                {item.texto}
+                                                                <small>
+                                                                    {
+                                                                        item.desafio
+                                                                    }{' '}
+                                                                    ·{' '}
+                                                                    {relativeTime(
+                                                                        item.em,
+                                                                    )}
+                                                                </small>
+                                                            </div>
+                                                        </motion.li>
+                                                    ))}
+                                                </AnimatePresence>
+                                            </ul>
+                                        )}
+                                    </section>
+                                )}
 
                                 <section
                                     className="mm-panel"
