@@ -84,6 +84,23 @@ class SharedSheetCyclesTest extends TestCase
         $this->assertSame(1, Lead::query()->count());
     }
 
+    public function test_filling_the_sheet_lets_an_old_copy_without_cycle_be_fixed(): void
+    {
+        $copy = $this->lead($this->younger, 'Bia', '11900000002', 'Ensino Fundamental II');
+        $right = $this->lead($this->older, 'Bia', '11900000002', 'Ensino Fundamental II');
+        $copy->forceFill(['ciclo_id' => null])->save();
+        $right->forceFill(['ciclo_id' => null])->save();
+        $path = $this->spreadsheet([['Bia', '11900000002', 'Ensino Fundamental II', '']]);
+        $importer = app(LegacyLeadImportService::class);
+
+        $importer->importFile($path, $this->younger->id, fillOnly: true);
+        $importer->importFile($path, $this->older->id, fillOnly: true);
+        $this->artisan('planilhas:redistribuir-leads', ['--aplicar' => true])->assertSuccessful();
+
+        $this->assertNull($copy->fresh());
+        $this->assertSame($this->cycles['Ensino Fundamental II'], $right->fresh()?->ciclo_id);
+    }
+
     public function test_redistribution_simulates_then_moves_and_removes_copies(): void
     {
         // Importada nas duas unidades: a cópia da unidade errada sai.
