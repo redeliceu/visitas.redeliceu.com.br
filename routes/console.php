@@ -14,6 +14,12 @@ Schedule::command('sellflux:sync-sellers')
     ->withoutOverlapping(30)
     ->when(fn (): bool => (bool) config('services.sellflux.sync_enabled'));
 
+// D-051: velocidade da primeira resposta. Off until SELLFLUX_TIMES_ENABLED is set.
+Schedule::command('sellflux:collect-times')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping(120)
+    ->when(fn (): bool => (bool) config('services.sellflux.times_enabled'));
+
 // D-042: weekdays at 09:00 (Brasília). Off until GOOGLE_SHEETS_IMPORT_ENABLED
 // is set, after a --dry-run check.
 Schedule::command('planilhas:importar-leads')

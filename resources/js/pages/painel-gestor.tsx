@@ -50,6 +50,12 @@ type LeadSources = {
     sem_data: number;
 };
 type Rates = { agendou: Rate; compareceu: Rate; matriculou: Rate };
+type Measure = { segundos: number | null; total: number };
+type TimesSummary = {
+    total: Measure;
+    atendimentos: number;
+    atualizado_em: string | null;
+};
 type Seller = Volumes &
     Rates & {
         id: number;
@@ -60,6 +66,7 @@ type Seller = Volumes &
         meta: number | null;
         meta_realizado: number;
         progresso: number | null;
+        resposta: Measure | null;
     };
 type Bucket = Volumes & { inicio: string; fim: string; parcial: boolean };
 type Props = {
@@ -76,6 +83,7 @@ type Props = {
     team: Seller[];
     teamTotal: Rates;
     unassigned: { leads: number; appointments: number; visits: number };
+    times: TimesSummary;
     trend: Bucket[];
 };
 
@@ -455,19 +463,68 @@ function RateCell({ label, rate }: { label: string; rate: Rate }) {
     );
 }
 
+/** Tempo útil legível: "<1 min", "12 min", "3h05". */
+function duration(seconds: number) {
+    const minutes = Math.round(seconds / 60);
+
+    if (minutes < 1) {
+        return '<1 min';
+    }
+
+    return minutes < 60
+        ? `${minutes} min`
+        : `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`;
+}
+
+function ReplyCell({ measure }: { measure: Measure | null }) {
+    const value = measure?.segundos ?? null;
+    const total = measure?.total ?? 0;
+    const few = value !== null && total < SMALL_SAMPLE;
+
+    return (
+        <td
+            className={few ? 'mp-few' : undefined}
+            data-label="1ª resposta"
+            title={few ? 'Poucos dados' : undefined}
+        >
+            <b>{value === null ? '—' : duration(value)}</b>
+            {value !== null && (
+                <small>
+                    {plural(total, 'conversa', 'conversas')}
+                    {few && '*'}
+                </small>
+            )}
+        </td>
+    );
+}
+
+const dateTime = (value: string) =>
+    new Date(value).toLocaleString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'America/Sao_Paulo',
+    });
+
 function Team({
     team,
     total,
     totals,
     unassigned,
     showUnit,
+    times,
 }: {
     team: Seller[];
     total: Rates;
     totals: Volumes;
     unassigned: Props['unassigned'];
     showUnit: boolean;
+    times: TimesSummary;
 }) {
+    // Sem coleta da SellFlux as colunas de tempo ficariam só com traços.
+    const showTimes = times.atendimentos > 0;
+
     if (team.length === 0) {
         return <p className="db-unit-empty">Nenhum vendedor nesta unidade.</p>;
     }
@@ -497,6 +554,11 @@ function Team({
                                 Matriculou
                             </th>
                             <th>Matrículas</th>
+                            {showTimes && (
+                                <th title="Tempo útil até uma pessoa responder o cliente (mediana)">
+                                    1ª resposta
+                                </th>
+                            )}
                             <th title="Retornos atrasados hoje">Atrasados</th>
                             <th>Meta</th>
                         </tr>
@@ -529,6 +591,9 @@ function Team({
                                 <td data-label="Matrículas">
                                     <b>{seller.sales}</b>
                                 </td>
+                                {showTimes && (
+                                    <ReplyCell measure={seller.resposta} />
+                                )}
                                 <td data-label="Retornos atrasados">
                                     <b
                                         className={
@@ -574,6 +639,7 @@ function Team({
                             <td data-label="Matrículas">
                                 <b>{totals.sales}</b>
                             </td>
+                            {showTimes && <ReplyCell measure={times.total} />}
                             <td />
                             <td />
                         </tr>
@@ -584,6 +650,19 @@ function Team({
                 Taxas sobre os registros do próprio período; podem subir nos
                 próximos dias. * Poucos dados (menos de {SMALL_SAMPLE}).
                 {missing.length > 0 && ` Sem vendedor: ${missing.join(', ')}.`}
+            </p>
+            <p className="mp-note">
+                {showTimes ? (
+                    <>
+                        1ª resposta pela SellFlux, em horas úteis (seg. a sex.,
+                        8h às 18h) e sem contar robôs. O total inclui quem não
+                        está associado a um vendedor.
+                        {times.atualizado_em &&
+                            ` Atualizado em ${dateTime(times.atualizado_em)}.`}
+                    </>
+                ) : (
+                    'Sem dados de resposta da SellFlux neste período.'
+                )}
             </p>
         </>
     );
@@ -603,6 +682,7 @@ export default function ManagerPanel({
     team,
     teamTotal,
     unassigned,
+    times,
     trend,
 }: Props) {
     if (!auth.user) {
@@ -662,6 +742,7 @@ export default function ManagerPanel({
                 <Team
                     showUnit={!selectedUnitId && units.length > 1}
                     team={team}
+                    times={times}
                     total={teamTotal}
                     totals={totals.current}
                     unassigned={unassigned}

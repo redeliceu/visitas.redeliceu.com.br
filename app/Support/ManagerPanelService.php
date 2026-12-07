@@ -34,7 +34,10 @@ class ManagerPanelService
 
     private const ENROLLED_VISIT_STATUSES = ['Matriculado', 'Matrícula'];
 
-    public function __construct(private readonly CommercialReportService $reportService) {}
+    public function __construct(
+        private readonly CommercialReportService $reportService,
+        private readonly AttendanceTimes $attendanceTimes,
+    ) {}
 
     /**
      * @param  EloquentCollection<int, Unidade>  $units  unidades que o usuário acessa
@@ -46,6 +49,7 @@ class ManagerPanelService
         $visible = $unitId ? $units->where('id', $unitId)->values() : $units;
         $unitIds = array_values(array_map('intval', $visible->modelKeys()));
         $period = $this->period($view, $reference, $today);
+        $times = $this->attendanceTimes->forPeriod($unitIds, $period['inicio'], $period['ate']);
         $campaigns = $this->campaigns($unitIds, $today);
         $campaignReports = [];
 
@@ -69,7 +73,12 @@ class ManagerPanelService
                 'current' => $this->volumes($user, $unitId, $period['inicio'], $period['ate']),
                 'previous' => $this->volumes($user, $unitId, $period['anterior_inicio'], $period['anterior_fim']),
             ],
-            ...$this->team($user, $unitId, $unitIds, $period, $campaigns, $campaignReports, $today),
+            ...$this->team($user, $unitId, $unitIds, $period, $campaigns, $campaignReports, $today, $times['vendedores']),
+            'times' => [
+                'total' => $times['total'],
+                'atendimentos' => $times['atendimentos'],
+                'atualizado_em' => $times['atualizado_em'],
+            ],
             'trend' => $this->trend($user, $unitId, $view, CarbonImmutable::parse($period['inicio']), $today),
         ];
     }
@@ -304,9 +313,10 @@ class ManagerPanelService
      * @param  array{inicio: string, ate: string}  $period
      * @param  Collection<int, Campanha>  $campaigns
      * @param  array<int, array{sales: int, visits: int, sellers: array<int, int>}>  $campaignReports
+     * @param  array<int, array{segundos: int|null, total: int}>  $sellerTimes
      * @return array{team: list<array<string, mixed>>, teamTotal: array<string, mixed>, unassigned: array{leads: int, appointments: int, visits: int}}
      */
-    private function team(User $user, ?int $unitId, array $unitIds, array $period, Collection $campaigns, array $campaignReports, CarbonImmutable $today): array
+    private function team(User $user, ?int $unitId, array $unitIds, array $period, Collection $campaigns, array $campaignReports, CarbonImmutable $today, array $sellerTimes): array
     {
         [$start, $end] = [$period['inicio'], $period['ate']];
         $leads = $this->inPeriod(Lead::query(), $unitIds, $start, $end)->get(['id', 'vendedor_id']);
@@ -363,7 +373,8 @@ class ManagerPanelService
             $sold = (int) ($sales->get($seller->id)['sales'] ?? 0);
 
             // Vendedor desativado só aparece se teve movimento no período.
-            if (! $seller->ativo && $leadSet->isEmpty() && $appointmentSet->isEmpty() && $visitSet->isEmpty() && $sold === 0) {
+            if (! $seller->ativo && $leadSet->isEmpty() && $appointmentSet->isEmpty() && $visitSet->isEmpty() && $sold === 0
+                && ! isset($sellerTimes[$seller->id])) {
                 continue;
             }
 
@@ -384,6 +395,7 @@ class ManagerPanelService
                 'meta' => (int) $goal > 0 ? (int) $goal : null,
                 'meta_realizado' => $campaignSales,
                 'progresso' => GoalProgress::percent($campaignSales, $goal),
+                'resposta' => $sellerTimes[$seller->id] ?? null,
             ];
         }
 
