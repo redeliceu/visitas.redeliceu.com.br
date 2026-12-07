@@ -4882,3 +4882,469 @@
         color: #58718d;
     }
 }
+
+/* Dashboard: filtro, totais e cartão por unidade */
+.db-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin: 4px 0 16px;
+}
+
+.db-segments {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 999px;
+    background: #e8eef6;
+}
+
+.db-segments button {
+    padding: 7px 14px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #4a627c;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.db-segments button:hover {
+    color: var(--primary);
+}
+
+.db-segments button.active {
+    background: #fff;
+    color: var(--primary);
+    box-shadow: 0 1px 4px #0f315026;
+}
+
+.db-range {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 4px 4px 14px;
+    border: 1px solid #dde6f0;
+    border-radius: 999px;
+    background: #fff;
+    color: #6a7a8d;
+    font-size: 0.82rem;
+}
+
+.db-range input {
+    width: 128px;
+    border: 0;
+    background: transparent;
+    color: #15334f;
+    font: inherit;
+}
+
+.db-range button {
+    padding: 7px 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--primary);
+    color: #fff;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.db-funnel {
+    padding: 18px 20px 20px;
+    border: 1px solid #e1e9f1;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 3px 14px #0f31500b;
+}
+
+.db-funnel header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin-bottom: 14px;
+}
+
+.db-funnel h2 {
+    color: var(--primary);
+    font-size: 1.05rem;
+}
+
+.db-funnel header span {
+    color: #6a7a8d;
+    font-size: 0.8rem;
+}
+
+.db-funnel ol {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 22px;
+    list-style: none;
+}
+
+.db-funnel li {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    grid-template-areas:
+        'icon label'
+        'value value'
+        'bar bar'
+        'note note';
+    align-items: center;
+    column-gap: 10px;
+    --step: #1683d2;
+    --step-soft: #e6f2fc;
+}
+
+.db-funnel li:nth-child(2) {
+    --step: #4f5fd0;
+    --step-soft: #ebedfb;
+}
+
+.db-funnel li:nth-child(3) {
+    --step: #0f8f8a;
+    --step-soft: #e1f4f3;
+}
+
+.db-funnel li:nth-child(4) {
+    --step: #1d8a4e;
+    --step-soft: #e3f5ea;
+}
+
+.db-funnel li > i {
+    grid-area: icon;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--step-soft);
+    color: var(--step);
+}
+
+.db-step-label {
+    grid-area: label;
+    color: #4a627c;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.db-funnel li > strong {
+    grid-area: value;
+    margin-top: 10px;
+    color: #15334f;
+    font-size: 1.9rem;
+    line-height: 1.1;
+}
+
+.db-step-bar {
+    grid-area: bar;
+    height: 6px;
+    margin: 8px 0 6px;
+    overflow: hidden;
+    border-radius: 20px;
+    background: var(--step-soft);
+}
+
+.db-step-bar span {
+    display: block;
+    height: 100%;
+    border-radius: 20px;
+    background: var(--step);
+}
+
+.db-funnel small {
+    grid-area: note;
+    color: #6a7a8d;
+    font-size: 0.76rem;
+}
+
+.db-section-head {
+    margin: 26px 0 12px;
+}
+
+.db-section-head h2 {
+    color: var(--primary);
+    font-size: 1.15rem;
+}
+
+.db-section-head p,
+.db-caption {
+    color: #6a7a8d;
+    font-size: 0.8rem;
+}
+
+.db-units {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr));
+    gap: 16px;
+    margin-bottom: 22px;
+}
+
+.db-unit {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px;
+    border: 1px solid #e1e9f1;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 3px 14px #0f31500b;
+}
+
+.db-unit header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+
+.db-unit h3 {
+    color: #032066;
+    font-size: 1.15rem;
+}
+
+.db-unit header span {
+    color: #6a7a8d;
+    font-size: 0.78rem;
+}
+
+.db-unit .db-caption {
+    margin-bottom: -8px;
+    font-weight: 600;
+}
+
+.db-unit-stats {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.db-unit-stats dt {
+    overflow: hidden;
+    color: #6a7a8d;
+    font-size: 0.72rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.db-unit-stats dd {
+    color: #15334f;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.db-goal {
+    padding-top: 14px;
+    border-top: 1px solid #edf2f8;
+}
+
+.db-goal-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    color: #4a627c;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.db-goal-line strong {
+    color: #032066;
+    font-size: 1.7rem;
+}
+
+.db-goal-bar {
+    height: 10px;
+    margin: 6px 0 8px;
+    overflow: hidden;
+    border-radius: 20px;
+    background: #e7edf4;
+}
+
+.db-goal-bar span {
+    display: block;
+    height: 100%;
+    border-radius: 20px;
+    background: linear-gradient(90deg, #1683d2, #69bce8);
+}
+
+.db-goal p {
+    color: #6a7a8d;
+    font-size: 0.8rem;
+}
+
+.db-goal b {
+    color: #15334f;
+}
+
+.db-pace {
+    margin-top: auto;
+    padding: 14px 16px;
+    border: 1px solid #d9e8fb;
+    border-radius: 14px;
+}
+
+.db-pace small {
+    display: block;
+    color: #546b8a;
+    font-size: 0.8rem;
+}
+
+.db-pace-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.db-pace-head strong {
+    display: block;
+    color: #021b63;
+    font-size: 1.45rem;
+    line-height: 1.2;
+}
+
+.db-pace-badge {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.db-pace.is-late .db-pace-badge {
+    background: #ffe6cc;
+    color: #c64f06;
+}
+
+.db-pace.is-ok .db-pace-badge {
+    background: #ddf3e6;
+    color: #1d7a46;
+}
+
+.db-pace.is-idle .db-pace-badge {
+    background: #e8eef6;
+    color: #4a627c;
+}
+
+.db-pace-gap {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #dde9f8;
+}
+
+.db-pace-gap > div {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.db-pace-gap strong {
+    color: #c8072c;
+    font-size: 2.1rem;
+    line-height: 1.1;
+}
+
+.db-pace.is-ok .db-pace-gap strong {
+    color: #1d7a46;
+}
+
+.db-pace-gap p {
+    padding-left: 16px;
+    border-left: 1px solid #dde9f8;
+    color: #546b8a;
+    font-size: 0.82rem;
+}
+
+.db-unit-empty {
+    padding-top: 14px;
+    border-top: 1px solid #edf2f8;
+    color: #6a7a8d;
+    font-size: 0.85rem;
+}
+
+@media (max-width: 760px) {
+    .db-funnel {
+        padding: 16px;
+    }
+
+    .db-funnel ol {
+        grid-template-columns: 1fr;
+        gap: 16px;
+    }
+
+    .db-funnel li {
+        grid-template-areas:
+            'icon label value'
+            'icon note value'
+            'bar bar bar';
+        grid-template-columns: 34px minmax(0, 1fr) auto;
+    }
+
+    .db-funnel li > strong {
+        margin-top: 0;
+        font-size: 1.5rem;
+    }
+
+    .db-step-bar {
+        margin-bottom: 0;
+    }
+}
+
+@media (max-width: 560px) {
+    .db-filter,
+    .db-segments,
+    .db-range {
+        width: 100%;
+    }
+
+    .db-segments {
+        border-radius: 16px;
+    }
+
+    .db-segments button {
+        flex: 1 1 auto;
+    }
+
+    .db-range {
+        flex-wrap: wrap;
+        padding: 8px 12px;
+        border-radius: 16px;
+    }
+
+    .db-range i {
+        display: none;
+    }
+
+    .db-range input {
+        flex: 1;
+        width: auto;
+        min-width: 0;
+    }
+
+    .db-range button {
+        width: 100%;
+    }
+
+    .db-unit {
+        padding: 16px;
+    }
+
+    .db-unit-stats {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .db-pace-head {
+        flex-direction: column-reverse;
+    }
+}
