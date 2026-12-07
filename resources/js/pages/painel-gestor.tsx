@@ -55,6 +55,8 @@ type TimesSummary = {
     total: Measure;
     atendimentos: number;
     atualizado_em: string | null;
+    desde: string;
+    ate: string;
 };
 type Seller = Volumes &
     Rates & {
@@ -655,8 +657,9 @@ function Team({
                 {showTimes ? (
                     <>
                         1ª resposta pela SellFlux, em horas úteis (seg. a sex.,
-                        8h às 18h) e sem contar robôs. O total inclui quem não
-                        está associado a um vendedor.
+                        8h às 18h) e sem contar robôs. Atendimentos abertos de{' '}
+                        {shortDate(times.desde)} a {shortDate(times.ate)}. O
+                        total inclui quem não está associado a um vendedor.
                         {times.atualizado_em &&
                             ` Atualizado em ${dateTime(times.atualizado_em)}.`}
                     </>

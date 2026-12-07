@@ -30,6 +30,9 @@ class ManagerPanelService
 
     private const TREND_BUCKETS = [self::WEEK => 8, self::MONTH => 6];
 
+    /** O tempo de resposta usa pelo menos estes dias corridos (D-051). */
+    private const REPLY_SAMPLE_DAYS = 7;
+
     private const FOLLOW_UP_STATUSES = ['Atendendo', 'Em Negociação', 'Agendado'];
 
     private const ENROLLED_VISIT_STATUSES = ['Matriculado', 'Matrícula'];
@@ -49,7 +52,12 @@ class ManagerPanelService
         $visible = $unitId ? $units->where('id', $unitId)->values() : $units;
         $unitIds = array_values(array_map('intval', $visible->modelKeys()));
         $period = $this->period($view, $reference, $today);
-        $times = $this->attendanceTimes->forPeriod($unitIds, $period['inicio'], $period['ate']);
+        // Semana ou mês recém-começado completa a amostra com os dias anteriores.
+        $sampleStart = min(
+            $period['inicio'],
+            CarbonImmutable::parse($period['ate'])->subDays(self::REPLY_SAMPLE_DAYS - 1)->toDateString(),
+        );
+        $times = $this->attendanceTimes->forPeriod($unitIds, $sampleStart, $period['ate']);
         $campaigns = $this->campaigns($unitIds, $today);
         $campaignReports = [];
 
@@ -78,6 +86,8 @@ class ManagerPanelService
                 'total' => $times['total'],
                 'atendimentos' => $times['atendimentos'],
                 'atualizado_em' => $times['atualizado_em'],
+                'desde' => $sampleStart,
+                'ate' => $period['ate'],
             ],
             'trend' => $this->trend($user, $unitId, $view, CarbonImmutable::parse($period['inicio']), $today),
         ];

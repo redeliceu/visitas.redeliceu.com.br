@@ -95,6 +95,35 @@ class SellFluxTimesTest extends TestCase
                 ->where('times.total', ['segundos' => 600, 'total' => 1]));
     }
 
+    public function test_reply_speed_uses_at_least_seven_days(): void
+    {
+        // A página pode tentar o SSR do Vite; nenhuma chamada sai de verdade.
+        $this->fakeSellFlux();
+
+        // Quarta 09/12: a semana começou na segunda, a amostra volta até 03/12.
+        foreach ([1 => '2026-12-03 12:00:00', 2 => '2026-12-02 12:00:00'] as $id => $openedAt) {
+            SellfluxAtendimento::query()->create([
+                'unidade_id' => $this->unit->id,
+                'attendance_id' => $id,
+                'aberto_em' => $openedAt,
+                'perguntado_em' => $openedAt,
+                'respondido_em' => CarbonImmutable::parse($openedAt)->addMinutes(5),
+                'concluido' => true,
+                'consultado_em' => now(),
+            ]);
+        }
+
+        $manager = User::factory()->create(['role' => User::ROLE_GESTOR]);
+        $manager->unidades()->attach($this->unit);
+
+        $this->actingAs($manager)->get(route('home'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('times.desde', '2026-12-03')
+                ->where('times.ate', '2026-12-09')
+                ->where('times.atendimentos', 1));
+    }
+
     private function fakeSellFlux(): void
     {
         $chat = [
