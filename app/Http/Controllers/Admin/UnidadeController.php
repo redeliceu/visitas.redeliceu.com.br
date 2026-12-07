@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Ciclo;
 use App\Models\SellfluxAtendente;
 use App\Models\Unidade;
 use App\Models\User;
@@ -12,6 +13,7 @@ use App\Support\GoogleSheets\GoogleDriveRequestFailed;
 use App\Support\LegacyLeadImportService;
 use App\Support\SellFlux\SellFluxClient;
 use App\Support\SellFlux\SellFluxRequestFailed;
+use App\Support\SheetCycles;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,7 +39,7 @@ class UnidadeController extends Controller
                 ->orderBy('nome')
                 ->withCount(['sellfluxAtendentes as atendentes_pendentes' => fn ($query) => $query
                     ->where('situacao', SellfluxAtendente::PENDENTE)])
-                ->get(['id', 'nome', 'ativo', 'sellflux_token', 'sellflux_project_id', 'sellflux_token_updated_at', 'planilha_google_id', 'planilha_importada_em'])
+                ->get(['id', 'nome', 'ativo', 'sellflux_token', 'sellflux_project_id', 'sellflux_token_updated_at', 'planilha_google_id', 'planilha_ciclos', 'planilha_importada_em'])
                 ->map(fn (Unidade $unit): array => [
                     'id' => $unit->id,
                     'nome' => $unit->nome,
@@ -49,8 +51,10 @@ class UnidadeController extends Controller
                     'planilha_url' => $unit->planilha_google_id !== null
                         ? 'https://docs.google.com/spreadsheets/d/'.$unit->planilha_google_id
                         : null,
+                    'planilha_ciclos' => SheetCycles::of($unit),
                     'planilha_importada_em' => $unit->planilha_importada_em?->format('d/m/Y H:i'),
                 ]),
+            'cycles' => Ciclo::query()->where('ativo', true)->orderBy('id')->get(['id', 'nome']),
             'googleServiceAccount' => GoogleDriveClient::serviceAccountEmail(),
             'googleImportEnabled' => (bool) config('services.google_sheets.import_enabled'),
         ]);
@@ -178,13 +182,14 @@ class UnidadeController extends Controller
         }
 
         return back()->with('success', sprintf(
-            'Planilha "%s" acessível. Simulação da importação: %d lead(s) seriam criadas, %d completadas, %d agendamento(s) e %d visita(s) criados%s.',
+            'Planilha "%s" acessível. Simulação da importação: %d lead(s) seriam criadas, %d completadas, %d agendamento(s) e %d visita(s) criados%s%s.',
             $name,
             $result['created'],
             $result['updated'],
             $result['appointments_created'],
             $result['visits_created'],
             $result['failed_rows'] === [] ? '' : '; '.count($result['failed_rows']).' linha(s) precisariam de revisão',
+            $result['other_unit'] === 0 ? '' : '; '.$result['other_unit'].' linha(s) de ciclos do outro colégio',
         ));
     }
 
@@ -195,6 +200,8 @@ class UnidadeController extends Controller
     {
         return [
             'planilha_google' => ['nullable', 'string', 'max:500'],
+            'planilha_ciclos' => ['sometimes', 'array'],
+            'planilha_ciclos.*' => ['integer', 'distinct', 'exists:ciclos,id'],
         ];
     }
 
@@ -204,6 +211,46 @@ class UnidadeController extends Controller
      * @param  array<string, mixed>  $data
      */
     private function applySheet(Unidade $unit, array $data): void
+    {
+        $this->applySheetLink($unit, $data);
+        $this->applySheetCycles($unit, $data);
+    }
+
+    /**
+     * Duas unidades na mesma planilha não podem importar o mesmo ciclo (D-052).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function applySheetCycles(Unidade $unit, array $data): void
+    {
+        if (array_key_exists('planilha_ciclos', $data)) {
+            $cycles = array_values(array_map('intval', (array) $data['planilha_ciclos']));
+            $unit->forceFill(['planilha_ciclos' => $cycles === [] ? null : $cycles]);
+        }
+
+        $cycles = SheetCycles::of($unit);
+
+        if ($unit->planilha_google_id === null || $cycles === []) {
+            return;
+        }
+
+        $other = Unidade::query()
+            ->where('planilha_google_id', $unit->planilha_google_id)
+            ->when($unit->exists, fn ($query) => $query->whereKeyNot($unit->id))
+            ->get()
+            ->first(fn (Unidade $sibling): bool => array_intersect($cycles, SheetCycles::of($sibling)) !== []);
+
+        if ($other !== null) {
+            throw ValidationException::withMessages([
+                'planilha_ciclos' => "A unidade {$other->nome} usa a mesma planilha e já importa um destes ciclos.",
+            ]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function applySheetLink(Unidade $unit, array $data): void
     {
         if (! array_key_exists('planilha_google', $data)) {
             return;

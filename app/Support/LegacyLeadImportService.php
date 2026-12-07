@@ -91,6 +91,7 @@ class LegacyLeadImportService
      *     visits_updated: int,
      *     imported_without_date: int,
      *     imported_without_contact: int,
+     *     other_unit: int,
      *     failed_rows: list<string>,
      *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>,
      *     raw_value_warnings: list<string>,
@@ -126,6 +127,7 @@ class LegacyLeadImportService
      *     visits_updated: int,
      *     imported_without_date: int,
      *     imported_without_contact: int,
+     *     other_unit: int,
      *     failed_rows: list<string>,
      *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>,
      *     raw_value_warnings: list<string>,
@@ -260,13 +262,37 @@ class LegacyLeadImportService
                 'visits_updated' => 0,
                 'imported_without_date' => 0,
                 'imported_without_contact' => 0,
+                'other_unit' => 0,
                 'failed_rows' => $failedRows,
                 'failed_details' => $failedDetails,
                 'raw_value_warnings' => $rawValueWarnings,
                 'unmatched_series' => $unmatchedSeries,
             ];
 
+            // Colégios que dividem a planilha só importam os próprios ciclos (D-052).
+            $unitCycles = $fillOnly ? SheetCycles::of($unit) : [];
+            $cycles = $unitCycles === [] ? null : new SheetCycles;
+            $sibling = $cycles === null ? null : $this->siblingLeads($unit);
+
             foreach ($rows as $row) {
+                if ($cycles !== null) {
+                    $cycleId = $row['fields']['ciclo_id'] ?? $cycles->fromSeries($row['serie_name']);
+
+                    if ($cycleId === null) {
+                        $motivo = 'sem Ciclo e sem Turma reconhecida; preencha na planilha para definir de qual colégio é a lead.';
+                        $result['failed_rows'][] = "Linha {$row['row_number']}: {$motivo}";
+                        $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields'], $row['status_name']);
+
+                        continue;
+                    }
+
+                    if (! in_array($cycleId, $unitCycles, true)) {
+                        $result['other_unit']++;
+
+                        continue;
+                    }
+                }
+
                 // A row without phone or e-mail can never be matched again, so
                 // a daily run would create it once more every day (D-042).
                 if ($fillOnly && $row['phones'] === [] && $row['email_key'] === '') {
@@ -293,6 +319,19 @@ class LegacyLeadImportService
                     $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields'], $row['status_name']);
 
                     continue;
+                }
+
+                if ($lead === null && $sibling !== null) {
+                    $elsewhere = false;
+                    $found = $this->findLead($row, $sibling['leads'], $sibling['phone'], $sibling['email'], $sibling['phoneContact'], $sibling['emailContact'], $elsewhere);
+
+                    if ($found !== null || $elsewhere) {
+                        $motivo = 'esta lead já está no outro colégio que usa a planilha; revise antes para não duplicar.';
+                        $result['failed_rows'][] = "Linha {$row['row_number']}: {$motivo}";
+                        $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields'], $row['status_name']);
+
+                        continue;
+                    }
                 }
 
                 // Each row is written in its own savepoint: a value the database
@@ -549,6 +588,41 @@ class LegacyLeadImportService
         }
 
         return $result;
+    }
+
+    /**
+     * Leads das outras unidades que usam a mesma planilha, já indexadas.
+     *
+     * @return array{leads: Collection<int, Lead>, phone: array<string, list<int>>, email: array<string, list<int>>, phoneContact: array<string, list<int>>, emailContact: array<string, list<int>>}|null
+     */
+    private function siblingLeads(Unidade $unit): ?array
+    {
+        if ($unit->planilha_google_id === null) {
+            return null;
+        }
+
+        $leads = Lead::query()
+            ->whereIn('unidade_id', Unidade::query()
+                ->where('planilha_google_id', $unit->planilha_google_id)
+                ->whereKeyNot($unit->id)
+                ->select('id'))
+            ->get();
+        $phone = [];
+        $email = [];
+        $phoneContact = [];
+        $emailContact = [];
+
+        foreach ($leads as $lead) {
+            $this->addLeadToIndexes($lead, $phone, $email, $phoneContact, $emailContact);
+        }
+
+        return [
+            'leads' => $leads->keyBy('id'),
+            'phone' => $phone,
+            'email' => $email,
+            'phoneContact' => $phoneContact,
+            'emailContact' => $emailContact,
+        ];
     }
 
     /**
@@ -1448,11 +1522,6 @@ class LegacyLeadImportService
 
     private function normalizeLabel(string $value): string
     {
-        $normalized = mb_strtolower(Str::ascii(trim($value)));
-        $normalized = preg_replace('/(?<=\d)o(?=\s|$)/u', '', $normalized);
-        $normalized = preg_replace('/[^a-z0-9]+/u', '', $normalized);
-        $normalized = preg_replace('/^0+([1-9]\d*)/', '$1', $normalized);
-
-        return $normalized ?? '';
+        return SheetCycles::normalize($value);
     }
 }
