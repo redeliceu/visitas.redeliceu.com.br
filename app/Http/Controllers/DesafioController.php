@@ -14,7 +14,6 @@ use App\Models\Vendedor;
 use App\Models\Visita;
 use App\Support\Desafios\ChallengeScoreboard;
 use App\Support\Desafios\MonthlyRanking;
-use App\Support\GoalProgress;
 use App\Support\UnitAccess;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -51,7 +50,8 @@ class DesafioController extends Controller
     {
         $user = $this->user($request);
         $now = CarbonImmutable::now();
-        $numbers = GoalProgress::showsNumbers($user);
+        $numbers = $user->isMaster();
+        $ownUnits = $this->ownUnitIds($user);
 
         $open = Desafio::query()
             ->whereNull('congelado_em')
@@ -67,7 +67,7 @@ class DesafioController extends Controller
 
         $unitNames = Unidade::query()->pluck('nome', 'id');
         $feed = collect();
-        $challenges = $open->map(function (Desafio $desafio) use ($now, $unitNames, $numbers, &$feed): array {
+        $challenges = $open->map(function (Desafio $desafio) use ($now, $unitNames, $numbers, $ownUnits, &$feed): array {
             $placar = $this->placar($desafio);
             // Lance a lance permitiria contar o realizado: só o master recebe (D-048).
             if ($numbers && ! $desafio->porVendedor() && $desafio->status($now) === Desafio::STATUS_ATIVO) {
@@ -85,15 +85,15 @@ class DesafioController extends Controller
                 }
             }
 
-            return $this->summary($desafio, $placar, $now, $numbers);
+            return $this->summary($desafio, $placar, $now, $numbers, $ownUnits);
         })->values();
 
-        $finished = $closed->map(fn (Desafio $desafio): array => $this->summary($desafio, $this->placar($desafio), $now, $numbers))->values();
+        $finished = $closed->map(fn (Desafio $desafio): array => $this->summary($desafio, $this->placar($desafio), $now, $numbers, $ownUnits))->values();
 
         return Inertia::render('desafios/index', [
             ...$this->layoutProps($user),
             'challenges' => $challenges,
-            'crew' => $this->weeklyCrew($now, $numbers),
+            'crew' => $this->weeklyCrew($now, $numbers, $ownUnits),
             'crewCounts' => Vendedor::query()
                 ->where('ativo', true)
                 ->selectRaw('unidade_id, count(*) as total')
@@ -119,7 +119,8 @@ class DesafioController extends Controller
         $now = now();
         $placar = $this->placar($desafio);
         $unitNames = Unidade::query()->pluck('nome', 'id');
-        $numbers = GoalProgress::showsNumbers($user);
+        $numbers = $user->isMaster();
+        $ownUnits = $this->ownUnitIds($user);
 
         $lances = collect($numbers ? $placar['rows'] : [])
             ->flatMap(fn (array $row) => collect($row['registros'])->map(fn (array $registro): array => [
@@ -134,7 +135,7 @@ class DesafioController extends Controller
 
         return Inertia::render('desafios/show', [
             ...$this->layoutProps($user),
-            'challenge' => $this->summary($desafio, $placar, $now, $numbers),
+            'challenge' => $this->summary($desafio, $placar, $now, $numbers, $ownUnits),
             'lances' => $lances,
             'comments' => $desafio->comentarios()
                 ->with('user:id,name')
@@ -328,6 +329,16 @@ class DesafioController extends Controller
     }
 
     /**
+     * @return list<int>
+     */
+    private function ownUnitIds(User $user): array
+    {
+        return $user->role === User::ROLE_GESTOR
+            ? array_values(array_map('intval', $this->unitAccess->availableUnits($user)->modelKeys()))
+            : [];
+    }
+
+    /**
      * Placar oficial quando congelado; senão, apura (R-43) e devolve o provisório.
      *
      * @return array{rows: list<Linha>, terminou_em: CarbonImmutable|null, descartes: array<string, int>, sem_vendedor: int, oficial: bool}
@@ -353,9 +364,10 @@ class DesafioController extends Controller
 
     /**
      * @param  array{rows: list<Linha>, terminou_em: CarbonImmutable|null, oficial: bool}  $placar
+     * @param  list<int>  $ownUnits  unidades cujos números o gestor pode ver (D-049)
      * @return array<string, mixed>
      */
-    private function summary(Desafio $desafio, array $placar, CarbonInterface $now, bool $numbers): array
+    private function summary(Desafio $desafio, array $placar, CarbonInterface $now, bool $numbers, array $ownUnits): array
     {
         $status = $desafio->status($now);
         $terminou = $placar['terminou_em'];
@@ -381,8 +393,8 @@ class DesafioController extends Controller
                 'key' => $row['key'],
                 'unidade_id' => $row['unidade_id'],
                 'rotulo' => $row['rotulo'],
-                'meta' => $numbers ? $row['meta'] : null,
-                'valor' => $numbers ? $row['valor'] : null,
+                'meta' => $numbers || in_array((int) $row['unidade_id'], $ownUnits, true) ? $row['meta'] : null,
+                'valor' => $numbers || in_array((int) $row['unidade_id'], $ownUnits, true) ? $row['valor'] : null,
                 'posicao' => $row['posicao'],
                 'pontos' => $row['pontos'],
                 'progresso' => $row['progresso'],
@@ -457,9 +469,10 @@ class DesafioController extends Controller
      * Vendedores com mais matrículas na semana (segunda até agora) e a sequência
      * de dias seguidos com matrícula (domingo não quebra a sequência).
      *
+     * @param  list<int>  $ownUnits
      * @return list<array{vendedor_id: int, nome: string, unidade: string, matriculas: int|null, percentual: int, sequencia: int}>
      */
-    private function weeklyCrew(CarbonImmutable $now, bool $numbers): array
+    private function weeklyCrew(CarbonImmutable $now, bool $numbers, array $ownUnits): array
     {
         $unitIds = array_values(Unidade::query()->where('ativo', true)->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all());
         if ($unitIds === []) {
@@ -504,7 +517,7 @@ class DesafioController extends Controller
                 'vendedor_id' => $sellerId,
                 'nome' => $seller->nome ?? 'Vendedor',
                 'unidade' => $seller?->unidade->nome ?? '',
-                'matriculas' => $numbers ? $total : null,
+                'matriculas' => $numbers || in_array((int) $seller?->unidade_id, $ownUnits, true) ? $total : null,
                 'percentual' => (int) round($total * 100 / $best),
                 'sequencia' => $streak,
             ];

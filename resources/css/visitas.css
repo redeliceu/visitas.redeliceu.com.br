@@ -5348,3 +5348,488 @@
         flex-direction: column-reverse;
     }
 }
+
+/* Painel do gestor (D-049). */
+.mp-card {
+    margin-bottom: 14px;
+    overflow: hidden;
+    border: 1px solid #e1e9f1;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 3px 14px #0f31500b;
+    color: #15334f;
+}
+
+.mp-card > header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 10px 16px;
+    border-bottom: 1px solid #edf1f6;
+}
+
+.mp-card h2 {
+    color: var(--primary);
+    font-size: 0.98rem;
+}
+
+.mp-card h2 small {
+    color: #6a7a8d;
+    font-size: 0.72rem;
+    font-weight: 400;
+}
+
+.mp-period {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+}
+
+.mp-nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+}
+
+.mp-nav small {
+    color: #6a7a8d;
+    font-weight: 400;
+}
+
+.mp-nav button {
+    width: 28px;
+    height: 28px;
+    border: 1px solid #d5e0ec;
+    border-radius: 50%;
+    background: #fff;
+    color: var(--primary);
+    cursor: pointer;
+}
+
+.mp-nav button:disabled {
+    cursor: default;
+    opacity: 0.35;
+}
+
+.mp-goals {
+    list-style: none;
+}
+
+.mp-goals li {
+    display: grid;
+    grid-template-columns:
+        minmax(140px, 1.2fr) minmax(160px, 1.6fr) 150px
+        minmax(260px, 1.8fr);
+    align-items: center;
+    gap: 6px 20px;
+    padding: 10px 16px;
+}
+
+.mp-goals li + li {
+    border-top: 1px solid #edf1f6;
+}
+
+.mp-goal-name strong {
+    display: block;
+    font-size: 0.9rem;
+}
+
+.mp-goal-name small,
+.mp-goal-empty {
+    color: #6a7a8d;
+    font-size: 0.74rem;
+}
+
+.mp-goal-progress p {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    font-size: 0.82rem;
+}
+
+.mp-goal-progress p strong {
+    font-size: 1.15rem;
+}
+
+.mp-goal-progress p b {
+    color: var(--primary);
+}
+
+.mp-goal-progress .db-goal-bar {
+    height: 7px;
+    margin: 3px 0 0;
+}
+
+.mp-tag {
+    justify-self: start;
+    padding: 3px 10px;
+    border-radius: 20px;
+    background: #eef2f7;
+    color: #4a627c;
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+.mp-tag.is-ok {
+    background: #e3f5ea;
+    color: #17713f;
+}
+
+.mp-tag.is-late {
+    background: #fdecea;
+    color: #b0362b;
+}
+
+.mp-goals dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr 2fr;
+    gap: 10px;
+}
+
+.mp-goals dt {
+    color: #6a7a8d;
+    font-size: 0.7rem;
+}
+
+.mp-goals dd {
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.mp-goals dd small {
+    color: #6a7a8d;
+    font-size: 0.74rem;
+    font-weight: 400;
+}
+
+/* Funil em trapézios, com as taxas ao lado e a legenda embaixo. */
+.mp-funnel {
+    padding: 14px 16px 10px;
+    list-style: none;
+}
+
+.mp-funnel li {
+    display: grid;
+    grid-template-columns: minmax(0, 440px) 190px;
+    justify-content: center;
+    gap: 18px;
+}
+
+.mp-funnel li + li {
+    margin-top: 2px;
+}
+
+.mp-funnel-step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 50px;
+    background: linear-gradient(#2a97e0, #1683d2);
+    color: #fff;
+    line-height: 1.15;
+}
+
+.mp-funnel li:nth-child(2) .mp-funnel-step {
+    background: linear-gradient(#1574bd, #1266a8);
+}
+
+.mp-funnel li:nth-child(3) .mp-funnel-step {
+    background: linear-gradient(#115894, #0f4c81);
+}
+
+.mp-funnel li:nth-child(4) .mp-funnel-step {
+    background: linear-gradient(#0d406d, #0b345a);
+}
+
+.mp-funnel-step span {
+    font-size: 0.72rem;
+    opacity: 0.9;
+}
+
+.mp-funnel-step strong {
+    font-size: 1.15rem;
+}
+
+.mp-funnel p {
+    align-self: center;
+    line-height: 1.25;
+}
+
+.mp-funnel p b {
+    display: block;
+    font-size: 1rem;
+}
+
+.mp-funnel p small {
+    color: #6a7a8d;
+    font-size: 0.72rem;
+}
+
+.mp-funnel p em {
+    margin-left: 6px;
+    font-size: 0.72rem;
+    font-style: normal;
+    white-space: nowrap;
+}
+
+.mp-funnel p em.ok {
+    color: #17713f;
+}
+
+.mp-funnel p em.late {
+    color: #b0362b;
+}
+
+.mp-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0 12px;
+    font-size: 0.85rem;
+}
+
+.mp-legend {
+    padding: 8px 16px 10px;
+    border-top: 1px solid #edf1f6;
+    color: #6a7a8d;
+    font-size: 0.74rem;
+}
+
+.mp-legend b {
+    color: #4a627c;
+}
+
+.mp-totals {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-bottom: 1px solid #edf1f6;
+    background: #f8fafd;
+}
+
+.mp-totals > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    column-gap: 10px;
+    padding: 10px 16px;
+}
+
+.mp-totals > div + div {
+    border-left: 1px solid #edf1f6;
+}
+
+.mp-totals dt {
+    grid-column: 1;
+    color: #6a7a8d;
+    font-size: 0.74rem;
+}
+
+.mp-totals dd {
+    grid-column: 1;
+    font-size: 1.45rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.mp-totals dd small {
+    margin-left: 6px;
+    color: #6a7a8d;
+    font-size: 0.76rem;
+}
+
+.mp-totals dd small.up {
+    color: #17713f;
+}
+
+.mp-totals dd small.down {
+    color: #b0362b;
+}
+
+.mp-totals dd.mp-spark {
+    display: flex;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-items: flex-end;
+    gap: 3px;
+    height: 34px;
+}
+
+.mp-spark i {
+    width: 7px;
+    border-radius: 2px 2px 0 0;
+    background: #1683d2;
+}
+
+.mp-spark i.is-partial {
+    background: #9fcdef;
+}
+
+.mp-table-wrap {
+    overflow-x: auto;
+}
+
+.mp-team {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+}
+
+.mp-team th,
+.mp-team td {
+    padding: 7px 12px;
+    border-bottom: 1px solid #edf1f6;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.mp-team th:first-child {
+    padding-left: 16px;
+}
+
+.mp-team thead th {
+    color: #6a7a8d;
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+
+.mp-team small {
+    margin-left: 5px;
+    color: #6a7a8d;
+    font-size: 0.72rem;
+    font-weight: 400;
+}
+
+.mp-team tbody th small {
+    display: block;
+    margin: 0;
+}
+
+.mp-team tbody tr:hover {
+    background: #f8fafd;
+}
+
+.mp-team td.mp-few b {
+    color: #8b99aa;
+    font-weight: 600;
+}
+
+.mp-team b.mp-late {
+    color: #b0362b;
+}
+
+.mp-team tfoot tr {
+    background: #f1f5fa;
+}
+
+.mp-note {
+    padding: 7px 16px;
+    color: #6a7a8d;
+    font-size: 0.72rem;
+}
+
+.mp-card > .db-unit-empty {
+    padding: 12px 16px;
+}
+
+@media (max-width: 1100px) {
+    .mp-goals li {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    }
+}
+
+@media (max-width: 760px) {
+    .mp-funnel {
+        padding: 12px 10px 8px;
+    }
+
+    .mp-funnel li {
+        grid-template-columns: minmax(0, 1fr) 92px;
+        gap: 8px;
+    }
+
+    .mp-funnel p em {
+        display: block;
+        margin-left: 0;
+    }
+
+    .mp-goals li {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .mp-goals .mp-goal-progress,
+    .mp-goals dl {
+        grid-column: 1 / -1;
+    }
+
+    .mp-goals .mp-tag {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .mp-totals {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .mp-totals > div {
+        padding: 8px 12px;
+    }
+
+    .mp-totals > div:nth-child(3) {
+        border-left: 0;
+    }
+
+    .mp-totals > div:nth-child(n + 3) {
+        border-top: 1px solid #edf1f6;
+    }
+
+    .mp-spark i {
+        width: 4px;
+    }
+
+    /* A tabela da equipe vira um bloco por vendedor. */
+    .mp-team,
+    .mp-team tbody,
+    .mp-team tfoot {
+        display: block;
+    }
+
+    .mp-team thead {
+        display: none;
+    }
+
+    .mp-team tr {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        padding: 8px 12px;
+        border-bottom: 1px solid #edf1f6;
+    }
+
+    .mp-team th,
+    .mp-team td,
+    .mp-team th:first-child {
+        padding: 3px 4px;
+        border: 0;
+        white-space: normal;
+    }
+
+    .mp-team tbody th,
+    .mp-team tfoot th {
+        grid-column: 1 / -1;
+    }
+
+    .mp-team td[data-label]::before {
+        display: block;
+        color: #6a7a8d;
+        content: attr(data-label);
+        font-size: 0.66rem;
+    }
+
+    .mp-team td:empty {
+        display: none;
+    }
+}

@@ -25,6 +25,11 @@ class DashboardController extends Controller
     ): Response {
         $user = $request->user();
         abort_unless($user instanceof User, 401);
+        // D-049: o gestor tem painel próprio como tela inicial.
+        if ($user->role === User::ROLE_GESTOR) {
+            return app()->call(ManagerPanelController::class, ['request' => $request]);
+        }
+
         $units = $unitAccess->availableUnits($user);
         $unitId = $unitAccess->selectedUnitId($request, $user, $units);
 

@@ -46,6 +46,10 @@ return [
         // The scheduler only runs sellflux:sync-sellers when this is on (D-040).
         'sync_enabled' => (bool) env('SELLFLUX_SYNC_ENABLED', false),
         'sync_limit' => (int) env('SELLFLUX_SYNC_LIMIT', 50),
+        // Velocidade da primeira resposta para o painel do gestor (D-051).
+        'times_enabled' => (bool) env('SELLFLUX_TIMES_ENABLED', false),
+        'times_days' => (int) env('SELLFLUX_TIMES_DAYS', 7),
+        'times_limit' => (int) env('SELLFLUX_TIMES_LIMIT', 300),
     ],
 
     // Daily import of each school's Google spreadsheet (D-042). The service
