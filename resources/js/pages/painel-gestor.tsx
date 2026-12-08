@@ -1,5 +1,6 @@
 import { router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
+import EnrollmentHighlight from '@/components/visitas/EnrollmentHighlight';
 import VisitLayout from '@/components/visitas/VisitLayout';
 import type { Auth } from '@/types/auth';
 
@@ -29,6 +30,8 @@ type Week = {
     anterior_inicio: string;
     anterior_fim: string;
     matriculas_anteriores: number;
+    matriculas_na_semana: number;
+    rematriculas_na_semana: number | null;
 };
 type Goal = {
     unidade_id: number;
@@ -481,9 +484,9 @@ function OverallFunnel({
                     ) : (
                         <>
                             <b>Matrículas:</b> alunos novos em Pré Matrícula no
-                            Sponte. <b>Rematrículas:</b>{' '}
-                            {overall.rematriculas.toLocaleString('pt-BR')}, fora
-                            do funil. Os números por vendedor são os do sistema.
+                            Sponte. Rematrículas ficam fora do funil, no
+                            destaque do topo. Os números por vendedor são os do
+                            sistema.
                         </>
                     )}
                 </p>
@@ -508,17 +511,25 @@ function Totals({
     trend: Bucket[];
     view: View;
 }) {
+    const metrics: Array<[keyof Volumes, string]> =
+        totals.current.rematriculas === null
+            ? METRICS
+            : [...METRICS, ['rematriculas', 'Rematrículas']];
+
     return (
-        <dl className="mp-totals">
-            {METRICS.map(([key, label]) => {
-                const change = totals.current[key] - totals.previous[key];
-                const max = Math.max(1, ...trend.map((item) => item[key]));
+        <dl className={`mp-totals${metrics.length > 4 ? ' is-five' : ''}`}>
+            {metrics.map(([key, label]) => {
+                const current = totals.current[key] ?? 0;
+                const previous = totals.previous[key] ?? 0;
+                const values = trend.map((item) => item[key] ?? 0);
+                const change = current - previous;
+                const max = Math.max(1, ...values);
 
                 return (
                     <div key={key}>
                         <dt>{label}</dt>
                         <dd>
-                            {totals.current[key]}
+                            {current}
                             {change !== 0 && (
                                 <small
                                     className={
@@ -528,14 +539,14 @@ function Totals({
                                               ? 'down'
                                               : undefined
                                     }
-                                    title={`Antes: ${totals.previous[key]}`}
+                                    title={`Antes: ${previous}`}
                                 >
                                     {change > 0 ? `+${change}` : change}
                                 </small>
                             )}
                         </dd>
                         <dd
-                            aria-label={`Evolução: ${trend.map((item) => item[key]).join(', ')}`}
+                            aria-label={`Evolução: ${values.join(', ')}`}
                             className="mp-spark"
                             role="img"
                         >
@@ -546,9 +557,9 @@ function Totals({
                                     }
                                     key={item.inicio}
                                     style={{
-                                        height: `${Math.max(6, (item[key] / max) * 100)}%`,
+                                        height: `${Math.max(6, ((item[key] ?? 0) / max) * 100)}%`,
                                     }}
-                                    title={`${view === 'mes' ? monthName(item.inicio, 'long') : `${shortDate(item.inicio)} a ${shortDate(item.fim)}`}: ${item[key]}`}
+                                    title={`${view === 'mes' ? monthName(item.inicio, 'long') : `${shortDate(item.inicio)} a ${shortDate(item.fim)}`}: ${item[key] ?? 0}`}
                                 />
                             ))}
                         </dd>
@@ -817,6 +828,19 @@ export default function ManagerPanel({
             title="Painel do gestor"
             units={units}
         >
+            {overall.rematriculas !== null && (
+                <EnrollmentHighlight
+                    caption="Sponte · até hoje"
+                    matriculas={overall.sales}
+                    notes={{
+                        matriculas: `${week.matriculas_na_semana} nesta semana`,
+                        rematriculas: `${week.rematriculas_na_semana ?? 0} nesta semana`,
+                    }}
+                    rematriculas={overall.rematriculas}
+                    title="Matrículas e rematrículas"
+                />
+            )}
+
             <WeekCards week={week} />
 
             <section className="mp-card mp-goal-card">

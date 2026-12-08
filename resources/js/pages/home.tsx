@@ -1,6 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
+import EnrollmentHighlight from '@/components/visitas/EnrollmentHighlight';
 import VisitLayout from '@/components/visitas/VisitLayout';
 import type { Auth } from '@/types/auth';
 
@@ -224,7 +225,7 @@ function Funnel({ metrics, period }: { metrics: Metrics; period: string }) {
             note:
                 metrics.rematriculas === null
                     ? `${conversion(metrics.sales, metrics.visits)} das visitas`
-                    : `Sponte · ${metrics.rematriculas.toLocaleString('pt-BR')} rematrículas à parte`,
+                    : 'Sponte · só alunos novos',
         },
     ];
     const max = Math.max(1, ...steps.map((step) => step.value));
@@ -344,14 +345,15 @@ function UnitCard({
         : showNumbers && campaign.meta && campaign.meta > 0
           ? Math.min(100, ((campaign.sales ?? 0) / campaign.meta) * 100)
           : (campaign.progresso ?? 0);
+    const fromSponte = row != null && row.rematriculas !== null;
     const stats: Array<[string, number | string]> = [
         ['Leads', row?.leads ?? 0],
         ['Agendamentos', row?.appointments ?? 0],
         ['Visitas', row?.visits ?? 0],
-        ['Matrículas', row?.sales ?? 0],
-        ...(row && row.rematriculas !== null
-            ? [['Rematrículas', row.rematriculas] as [string, number]]
-            : []),
+        // Com o Sponte, matrículas e rematrículas saem em destaque logo acima.
+        ...(fromSponte
+            ? []
+            : [['Matrículas', row?.sales ?? 0] as [string, number]]),
         ['Conversão', conversion(row?.sales ?? 0, row?.visits ?? 0)],
     ];
 
@@ -367,7 +369,13 @@ function UnitCard({
                 )}
             </header>
             <p className="db-caption">{period}</p>
-            <dl className="db-unit-stats">
+            {row && row.rematriculas !== null && (
+                <EnrollmentHighlight
+                    matriculas={row.sales}
+                    rematriculas={row.rematriculas}
+                />
+            )}
+            <dl className={`db-unit-stats${fromSponte ? ' is-four' : ''}`}>
                 {stats.map(([label, value]) => (
                     <div key={label}>
                         <dt>{label}</dt>
@@ -456,6 +464,15 @@ export default function Home({
                 </a>
             </div>
             <PeriodFilter filters={filters} selectedUnitId={selectedUnitId} />
+
+            {metrics.rematriculas !== null && (
+                <EnrollmentHighlight
+                    caption={`Sponte · ${periodLabel(filters)}`}
+                    matriculas={metrics.sales}
+                    rematriculas={metrics.rematriculas}
+                    title="Matrículas e rematrículas"
+                />
+            )}
 
             <Funnel metrics={metrics} period={periodLabel(filters)} />
 
