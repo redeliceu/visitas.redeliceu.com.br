@@ -399,12 +399,12 @@ class LegacyLeadImportTest extends TestCase
                 ->assertSessionHas('success');
         }
 
-        $this->assertDatabaseCount('agendamentos', 3);
-        $this->assertDatabaseCount('visitas', 2);
-        $this->assertSame(2, Agendamento::query()
-            ->where('lead_id', $lead->id)
-            ->where('fonte', 'Importação histórica')
-            ->count());
+        // The new date in the sheet moves the imported appointment and visit (D-054).
+        $this->assertDatabaseCount('agendamentos', 2);
+        $this->assertDatabaseCount('visitas', 1);
+        $imported = Agendamento::query()->where('fonte', 'Importação histórica')->sole();
+        $this->assertSame('2024-01-06', $imported->data->toDateString());
+        $this->assertSame('14:30:00', $imported->horario);
         $this->assertDatabaseHas('agendamentos', [
             'lead_id' => $lead->id,
             'fonte' => 'Manual',
