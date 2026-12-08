@@ -194,6 +194,20 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         $this->assertSame('Agendado', $appointment->status);
     }
 
+    public function test_manual_import_after_the_daily_one_duplicates_nothing(): void
+    {
+        $this->sheetRows = [$this->row()];
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+        $path = (string) tempnam(sys_get_temp_dir(), 'manual-');
+        file_put_contents($path, $this->workbookContents());
+
+        app(LegacyLeadImportService::class)->importFile($path, $this->unit->id);
+        @unlink($path);
+
+        $this->assertSame(LegacyLeadImportService::SOURCE_SHEET, Agendamento::query()->sole()->fonte);
+        $this->assertSame(LegacyLeadImportService::SOURCE_SHEET, Visita::query()->sole()->fonte);
+    }
+
     public function test_dry_run_changes_nothing(): void
     {
         $this->sheetRows = [$this->row()];
