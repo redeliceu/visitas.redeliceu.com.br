@@ -46,14 +46,15 @@ export default function ListFilters<T extends FilterableRecord>({
     paginationPageSize,
     children,
 }: Props<T>) {
-    const today = page === 'agendamentos' ? localToday() : '';
-    const [filters, setFilters] = useState<Filters>({
+    // A agenda abre com tudo o que está em aberto, de qualquer data.
+    const initial: Filters = {
         q: '',
-        start: today,
-        end: today,
+        start: '',
+        end: '',
         seller: '',
-        status: '',
-    });
+        status: page === 'agendamentos' ? 'Agendado' : '',
+    };
+    const [filters, setFilters] = useState<Filters>(initial);
     const [currentPage, setCurrentPage] = useState(1);
 
     const normalizedQuery = filters.q.trim().toLocaleLowerCase('pt-BR');
@@ -90,7 +91,7 @@ export default function ListFilters<T extends FilterableRecord>({
     }
 
     function clearFilters() {
-        setFilters({ q: '', start: '', end: '', seller: '', status: '' });
+        setFilters(initial);
         setCurrentPage(1);
     }
 
@@ -214,7 +215,11 @@ export default function ListFilters<T extends FilterableRecord>({
                               ? 'visita(s)'
                               : 'agendamento(s)'}
                     </span>
-                    <span>Filtre por hoje ou escolha um período</span>
+                    <span>
+                        {page === 'agendamentos'
+                            ? 'Mostrando os em aberto · mude a situação para ver os demais'
+                            : 'Filtre por hoje ou escolha um período'}
+                    </span>
                 </div>
                 <div className="es-status-summary" aria-live="polite">
                     {Object.entries(totals).map(([status, total]) => (

@@ -274,6 +274,9 @@ class LegacyLeadImportService
             $cycles = $unitCycles === [] ? null : new SheetCycles;
             $sibling = $cycles === null ? null : $this->siblingLeads($unit);
 
+            // Appointments already matched to a row of this sheet are not moved by another.
+            $claimedAppointments = [];
+
             foreach ($rows as $row) {
                 if ($cycles !== null) {
                     $cycleId = $row['fields']['ciclo_id'] ?? $cycles->fromSeries($row['serie_name']);
@@ -458,129 +461,8 @@ class LegacyLeadImportService
                     $result['imported_without_date'] += $row['data'] === null ? 1 : 0;
                     $result['imported_without_contact'] += $row['phones'] === [] && $row['email_key'] === '' ? 1 : 0;
 
-                    $appointment = null;
-
-                    // An appointment or visit already on that day is left as it is.
-                    // The manual import only rewrites the ones it created itself;
-                    // looking only at those duplicated the others.
-                    $existingAppointment = null;
-
-                    if ($row['appointment_date'] instanceof CarbonImmutable) {
-                        $sameDay = $lead->agendamentos()
-                            ->whereDate('data', $row['appointment_date']->toDateString())
-                            ->get();
-
-                        if ($fillOnly || ! $sameDay->contains('fonte', self::SOURCE_MANUAL)) {
-                            $existingAppointment = $sameDay->first();
-                        }
-                    }
-
-                    if ($existingAppointment !== null) {
-                        $appointment = $existingAppointment;
-                    } elseif ($row['appointment_date'] instanceof CarbonImmutable) {
-                        $appointment = $fillOnly ? null : $lead->agendamentos()
-                            ->where('fonte', self::SOURCE_MANUAL)
-                            ->whereDate('data', $row['appointment_date']->toDateString())
-                            ->first();
-                        $appointmentWasNew = $appointment === null;
-                        $appointment ??= new Agendamento;
-                        $appointment->fill([
-                            'unidade_id' => $unitId,
-                            'lead_id' => $lead->id,
-                            'vendedor_id' => $lead->vendedor_id,
-                            'data' => $row['appointment_date'],
-                            'horario' => $row['appointment_time'] ?? '12:00:00',
-                            'responsavel' => $lead->responsavel ?: 'Responsável não informado',
-                            'telefone' => $this->fitPhone($lead->telefone),
-                            'aluno' => $lead->aluno,
-                            'observacoes' => $row['observations'] ?? $appointment->observacoes,
-                            'status' => $row['visit_date'] instanceof CarbonImmutable
-                                ? 'Compareceu'
-                                : 'Agendado',
-                            'fonte' => $source,
-                        ]);
-                        $appointment->save();
-
-                        if ($appointmentWasNew) {
-                            $result['appointments_created']++;
-                        } else {
-                            $result['appointments_updated']++;
-                        }
-                    }
-
-                    $visitExists = false;
-
-                    if ($row['visit_date'] instanceof CarbonImmutable) {
-                        $sameDayVisits = Visita::query()
-                            ->where('lead_id', $lead->id)
-                            ->whereDate('data', $row['visit_date']->toDateString())
-                            ->get(['id', 'fonte']);
-                        $visitExists = $sameDayVisits->isNotEmpty()
-                            && ($fillOnly || ! $sameDayVisits->contains('fonte', self::SOURCE_MANUAL));
-                    }
-
-                    if (! $visitExists && $row['visit_date'] instanceof CarbonImmutable) {
-                        $visit = $fillOnly ? null : Visita::query()
-                            ->where('lead_id', $lead->id)
-                            ->whereDate('data', $row['visit_date']->toDateString())
-                            ->where('fonte', self::SOURCE_MANUAL)
-                            ->first();
-                        $visitWasNew = $visit === null;
-                        $visit ??= new Visita;
-                        $visitStatus = $this->visitStatus($row['status_name']);
-                        // An appointment kept as it was only gets a link it lacks.
-                        $linkAppointment = $appointment !== null
-                            && (($existingAppointment === null && ! $fillOnly) || $appointment->visita_id === null);
-
-                        if (
-                            $appointment?->visita_id !== null
-                            && $appointment->visita_id !== $visit->id
-                        ) {
-                            $previousVisit = Visita::query()->find($appointment->visita_id);
-
-                            if ($previousVisit?->fonte === self::SOURCE_MANUAL) {
-                                $previousVisit->agendamento_id = null;
-                                $previousVisit->save();
-                            } else {
-                                $linkAppointment = false;
-                            }
-                        }
-
-                        $visit->fill([
-                            'unidade_id' => $unitId,
-                            'lead_id' => $lead->id,
-                            'vendedor_id' => $lead->vendedor_id,
-                            'data' => $row['visit_date'],
-                            'horario' => $row['visit_time'] ?? $visit->horario,
-                            'responsavel' => $lead->responsavel ?: 'Responsável não informado',
-                            'telefone' => $this->fitPhone($lead->telefone),
-                            'telefone2' => $this->fitPhone($lead->telefone_secundario),
-                            'aluno' => $lead->aluno,
-                            'idade' => $lead->idade,
-                            'serie' => $row['serie_name'] ?? $visit->serie,
-                            'situacao' => $visitStatus,
-                            'fonte' => $source,
-                            'status' => $visitStatus,
-                            'observacoes' => $row['observations'] ?? $visit->observacoes,
-                            'retorno_data' => $row['return_date'] ?? $visit->retorno_data,
-                        ]);
-
-                        if ($linkAppointment) {
-                            $visit->agendamento_id = $appointment->id;
-                        }
-
-                        $visit->save();
-
-                        if ($linkAppointment) {
-                            $appointment->visita_id = $visit->id;
-                            $appointment->save();
-                        }
-
-                        if ($visitWasNew) {
-                            $result['visits_created']++;
-                        } else {
-                            $result['visits_updated']++;
-                        }
+                    foreach ($this->syncSchedule($lead, $row, $unitId, $source, $claimedAppointments) as $counter) {
+                        $result[$counter]++;
                     }
                     DB::commit();
                 } catch (QueryException $exception) {
@@ -618,6 +500,183 @@ class LegacyLeadImportService
         }
 
         return $result;
+    }
+
+    /**
+     * Mirrors the sheet row in the lead's appointment and visit (D-054): the
+     * sheet is the latest information, so the existing records are moved or
+     * updated instead of creating others. A new appointment is only opened for
+     * a date after a visit already made.
+     *
+     * @param  array<string, mixed>  $row
+     * @param  array<int, true>  $claimed
+     * @return list<'appointments_created'|'appointments_updated'|'visits_created'|'visits_updated'> counters to add
+     */
+    private function syncSchedule(Lead $lead, array $row, int $unitId, string $source, array &$claimed): array
+    {
+        $today = CarbonImmutable::now('America/Sao_Paulo')->toDateString();
+        $appointmentDate = $row['appointment_date']?->toDateString();
+        $visitDate = $row['visit_date']?->toDateString();
+        // A visit dated ahead has not happened yet.
+        $visited = $visitDate !== null && $visitDate <= $today;
+        // A date ahead of the last visit is a return still to happen.
+        $attended = $visited
+            && ! ($appointmentDate !== null && $appointmentDate > $visitDate && $appointmentDate >= $today);
+        [$appointment, $appointmentCounter] = $appointmentDate === null
+            ? [null, null]
+            : $this->syncAppointment($lead, $row, $unitId, $source, $attended, $claimed);
+        $visitCounter = $visited
+            ? $this->syncVisit($lead, $row, $unitId, $source, $attended ? $appointment : null)
+            : null;
+
+        return array_values(array_filter([$appointmentCounter, $visitCounter]));
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @param  array<int, true>  $claimed
+     * @return array{0: Agendamento, 1: 'appointments_created'|'appointments_updated'|null}
+     */
+    private function syncAppointment(Lead $lead, array $row, int $unitId, string $source, bool $attended, array &$claimed): array
+    {
+        $date = $row['appointment_date']->toDateString();
+        $day = fn (mixed $value): string => CarbonImmutable::parse($value)->toDateString();
+        $imported = [self::SOURCE_SHEET, self::SOURCE_MANUAL];
+        $free = $lead->agendamentos()->get()
+            ->reject(fn (Agendamento $item): bool => isset($claimed[$item->id]));
+        $appointment = $free->first(fn (Agendamento $item): bool => $day($item->data) === $date);
+
+        if ($appointment === null) {
+            $done = fn (Agendamento $item): bool => $item->visita_id !== null || $item->status === 'Compareceu';
+            // Imported before manual ones, open before attended.
+            $appointment = $free->sortBy(fn (Agendamento $item): string => (in_array($item->fonte, $imported, true) ? '0' : '1')
+                .($done($item) ? '1' : '0'))->first();
+
+            if ($appointment !== null && $done($appointment) && ! $attended) {
+                $visitedOn = Visita::query()->whereKey($appointment->visita_id)->value('data') ?? $appointment->data;
+
+                if ($date > $day($visitedOn)) {
+                    $appointment = null;
+                }
+            }
+        }
+
+        $isNew = $appointment === null;
+
+        if ($isNew) {
+            $appointment = new Agendamento([
+                'unidade_id' => $unitId,
+                'lead_id' => $lead->id,
+                'vendedor_id' => $lead->vendedor_id,
+                'data' => $date,
+                'horario' => $row['appointment_time'] ?? '12:00:00',
+                'responsavel' => $lead->responsavel ?: 'Responsável não informado',
+                'telefone' => $this->fitPhone($lead->telefone),
+                'aluno' => $lead->aluno,
+                'observacoes' => $row['observations'],
+                'status' => $attended ? 'Compareceu' : 'Agendado',
+                'fonte' => $source,
+            ]);
+        } else {
+            $moved = $day($appointment->data) !== $date;
+
+            if ($moved) {
+                $appointment->data = $date;
+            }
+
+            if ($row['appointment_time_informed']) {
+                $appointment->horario = $row['appointment_time'];
+            }
+
+            if ($attended) {
+                $appointment->status = 'Compareceu';
+            } elseif ($moved && $appointment->visita_id === null) {
+                $appointment->status = 'Agendado';
+            }
+
+            $appointment->observacoes ??= $row['observations'];
+        }
+
+        $changed = $appointment->isDirty();
+        $appointment->save();
+        $claimed[$appointment->id] = true;
+
+        return [$appointment, match (true) {
+            $isNew => 'appointments_created',
+            $changed => 'appointments_updated',
+            default => null,
+        }];
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return 'visits_created'|'visits_updated'|null
+     */
+    private function syncVisit(Lead $lead, array $row, int $unitId, string $source, ?Agendamento $appointment): ?string
+    {
+        $date = $row['visit_date']->toDateString();
+        $visits = Visita::query()->where('lead_id', $lead->id)->withCount('matriculas')->get();
+        $visit = $visits->first(fn (Visita $item): bool => CarbonImmutable::parse($item->data)->toDateString() === $date);
+        $sameDay = $visit !== null;
+
+        if ($visit === null) {
+            // The date was corrected in the sheet: move the visit, unless it
+            // already has an enrollment.
+            $movable = $visits->where('matriculas_count', 0);
+            $visit = ($appointment?->visita_id === null ? null : $movable->firstWhere('id', $appointment->visita_id))
+                ?? $movable->first(fn (Visita $item): bool => in_array($item->fonte, [self::SOURCE_SHEET, self::SOURCE_MANUAL], true)
+                    && ($item->agendamento_id === null || $item->agendamento_id === $appointment?->id));
+        }
+
+        $isNew = $visit === null;
+
+        if ($isNew) {
+            $status = $this->visitStatus($row['status_name']);
+            $visit = new Visita;
+            $visit->fill([
+                'unidade_id' => $unitId,
+                'lead_id' => $lead->id,
+                'vendedor_id' => $lead->vendedor_id,
+                'data' => $row['visit_date'],
+                'horario' => $row['visit_time'],
+                'responsavel' => $lead->responsavel ?: 'Responsável não informado',
+                'telefone' => $this->fitPhone($lead->telefone),
+                'telefone2' => $this->fitPhone($lead->telefone_secundario),
+                'aluno' => $lead->aluno,
+                'idade' => $lead->idade,
+                'serie' => $row['serie_name'],
+                'situacao' => $status,
+                'fonte' => $source,
+                'status' => $status,
+                'observacoes' => $row['observations'],
+                'retorno_data' => $row['return_date'],
+            ]);
+        } elseif (! $sameDay) {
+            $visit->setAttribute('data', $row['visit_date']);
+            $visit->setAttribute('horario', $row['visit_time'] ?? $visit->getAttribute('horario'));
+        }
+
+        $link = $appointment !== null && $appointment->visita_id === null && $visit->agendamento_id === null;
+
+        if ($link) {
+            $visit->agendamento_id = $appointment->id;
+        }
+
+        $changed = $visit->isDirty();
+        // The count is only a query helper, not a column.
+        $visit->offsetUnset('matriculas_count');
+        $visit->save();
+
+        if ($link) {
+            $appointment->visita_id = $visit->id;
+            $appointment->save();
+        }
+
+        return match (true) {
+            $isNew => 'visits_created',
+            $changed => 'visits_updated',
+            default => null,
+        };
     }
 
     /**
@@ -871,10 +930,12 @@ class LegacyLeadImportService
      *     fields: array<string, mixed>,
      *     phones: list<string>,
      *     student_key: string,
+     *     student_name: string,
      *     email_key: string,
      *     seller_name: string,
      *     appointment_date: CarbonImmutable|null,
      *     appointment_time: string|null,
+     *     appointment_time_informed: bool,
      *     visit_date: CarbonImmutable|null,
      *     visit_time: string|null,
      *     return_date: CarbonImmutable|null,
@@ -1016,10 +1077,12 @@ class LegacyLeadImportService
             'fields' => $fields,
             'phones' => $phones,
             'student_key' => $this->normalizeIdentity($aluno),
+            'student_name' => $aluno,
             'email_key' => mb_strtolower(trim($email)),
             'seller_name' => $sellerName,
             'appointment_date' => $appointmentDate,
             'appointment_time' => $appointmentDate === null ? null : ($appointmentTime ?? '12:00:00'),
+            'appointment_time_informed' => $appointmentTime !== null,
             'visit_date' => $visitDate,
             'visit_time' => $visitTime,
             'return_date' => $returnDate,
@@ -1133,6 +1196,7 @@ class LegacyLeadImportService
      *     row_number: int,
      *     phones: list<string>,
      *     student_key: string,
+     *     student_name: string,
      *     email_key: string
      * }  $row
      * @param  Collection<int, Lead>  $leadsById
@@ -1179,6 +1243,26 @@ class LegacyLeadImportService
             }
         }
 
+        // Name filled in or completed in the sheet after the first import: it is
+        // the same student, not another lead (with another appointment).
+        if ($matches === [] && $studentKey !== '') {
+            $contacts = [];
+
+            foreach ($row['phones'] as $phone) {
+                $contacts += array_flip($phoneContactIndex[$phone] ?? []);
+            }
+
+            if ($row['email_key'] !== '') {
+                $contacts += array_flip($emailContactIndex[$row['email_key']] ?? []);
+            }
+
+            foreach (array_keys($contacts) as $leadId) {
+                if ($this->sameStudent((string) $leadsById->get($leadId)?->aluno, $row['student_name'])) {
+                    $matches[$leadId] = true;
+                }
+            }
+        }
+
         if (count($matches) > 1) {
             $ambiguous = true;
 
@@ -1190,6 +1274,25 @@ class LegacyLeadImportService
         }
 
         return $leadsById->get((int) array_key_first($matches));
+    }
+
+    /**
+     * One name is empty on the lead or holds every word of the other. Siblings
+     * who only share the first name are not the same student.
+     */
+    private function sameStudent(string $current, string $incoming): bool
+    {
+        $words = fn (string $name): array => array_values(array_diff(
+            preg_split('/[^a-z0-9]+/', mb_strtolower(Str::ascii($name)), -1, PREG_SPLIT_NO_EMPTY) ?: [],
+            ['de', 'da', 'do', 'das', 'dos', 'e'],
+        ));
+        [$known, $new] = [$words($current), $words($incoming)];
+
+        if ($known === []) {
+            return true;
+        }
+
+        return array_diff($known, $new) === [] || array_diff($new, $known) === [];
     }
 
     /**
@@ -1427,6 +1530,16 @@ class LegacyLeadImportService
 
         if ($text === '') {
             throw new InvalidArgumentException("{$label} está vazia.");
+        }
+
+        // Day first, as the schools write it: "05/12/26" is 5 December, and a
+        // date without the year is refused instead of read as month/day.
+        if (preg_match('/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}))?$/', $text, $short)) {
+            if (! isset($short[3])) {
+                throw new InvalidArgumentException("{$label} \"{$text}\" está sem o ano.");
+            }
+
+            $text = "{$short[1]}/{$short[2]}/20{$short[3]}";
         }
 
         $date = \DateTimeImmutable::createFromFormat('!d/m/Y', $text);

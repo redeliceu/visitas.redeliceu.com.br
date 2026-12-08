@@ -208,6 +208,111 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         $this->assertSame(LegacyLeadImportService::SOURCE_SHEET, Visita::query()->sole()->fonte);
     }
 
+    public function test_a_new_date_in_the_sheet_moves_the_same_appointment(): void
+    {
+        $open = ['Data Visita' => '', 'Data Agendamento' => '2099-03-02', 'Hora Agendada' => '09:00'];
+        $this->import($this->row($open));
+
+        $this->import($this->row([...$open, 'Data Agendamento' => '2099-03-09', 'Hora Agendada' => '16:00']));
+
+        $appointment = Agendamento::query()->sole();
+        $this->assertSame('2099-03-09', $appointment->data->toDateString());
+        $this->assertSame('16:00:00', $appointment->horario);
+        $this->assertSame('Agendado', $appointment->status);
+        $this->assertSame(0, Visita::query()->count());
+    }
+
+    public function test_the_visit_date_closes_the_same_appointment_once(): void
+    {
+        $this->import($this->row(['Data Visita' => '']));
+
+        $this->import($this->row());
+        $this->import($this->row());
+
+        $appointment = Agendamento::query()->sole();
+        $this->assertSame('Compareceu', $appointment->status);
+        $this->assertSame(Visita::query()->sole()->id, $appointment->visita_id);
+    }
+
+    public function test_the_sheet_overrides_the_date_scheduled_in_the_system(): void
+    {
+        $this->import($this->row(['Data Agendamento' => '', 'Data Visita' => '']));
+        $appointment = Agendamento::query()->create([
+            'unidade_id' => $this->unit->id,
+            'lead_id' => Lead::query()->sole()->id,
+            'data' => '2099-03-02',
+            'horario' => '15:00:00',
+            'responsavel' => 'Maria de Souza',
+            'status' => 'Agendado',
+        ]);
+
+        $this->import($this->row(['Data Agendamento' => '2099-03-04', 'Data Visita' => '']));
+
+        $this->assertSame(1, Agendamento::query()->count());
+        $appointment->refresh();
+        $this->assertSame('2099-03-04', $appointment->data->toDateString());
+        // Sem hora na planilha, a do sistema fica.
+        $this->assertSame('15:00:00', $appointment->horario);
+    }
+
+    public function test_a_no_show_is_only_reopened_when_the_sheet_changes_the_date(): void
+    {
+        $row = $this->row(['Data Visita' => '']);
+        $this->import($row);
+        Agendamento::query()->sole()->update(['status' => 'Não compareceu']);
+
+        $this->import($row);
+        $this->assertSame('Não compareceu', Agendamento::query()->sole()->status);
+
+        $this->import($this->row(['Data Visita' => '', 'Data Agendamento' => '2099-03-02']));
+        $this->assertSame('Agendado', Agendamento::query()->sole()->status);
+    }
+
+    public function test_a_return_after_the_visit_opens_one_new_appointment(): void
+    {
+        $this->import($this->row());
+
+        // A planilha ainda guarda a visita antiga ao marcar o retorno.
+        $return = $this->row(['Data Agendamento' => '2099-03-02']);
+        $this->import($return);
+        $this->import($return);
+
+        $this->assertSame(['Compareceu', 'Agendado'], Agendamento::query()->orderBy('data')->pluck('status')->all());
+        $this->assertSame(1, Visita::query()->count());
+    }
+
+    public function test_a_visit_dated_ahead_has_not_happened(): void
+    {
+        $this->import($this->row(['Data Agendamento' => '2099-03-02', 'Data Visita' => '2099-03-02']));
+
+        $this->assertSame('Agendado', Agendamento::query()->sole()->status);
+        $this->assertSame(0, Visita::query()->count());
+    }
+
+    public function test_a_completed_student_name_is_the_same_lead_but_a_sibling_is_not(): void
+    {
+        $this->import($this->row(['Nome do Aluno' => '']));
+        $this->import($this->row(['Nome do Aluno' => 'Pedro']));
+        $this->import($this->row(['Nome do Aluno' => 'Pedro de Souza']));
+
+        $this->assertSame(1, Lead::query()->count());
+        $this->assertSame(1, Agendamento::query()->count());
+
+        $this->import($this->row(['Nome do Aluno' => 'Paulo de Souza']));
+
+        $this->assertSame(2, Lead::query()->count());
+        $this->assertSame(2, Agendamento::query()->count());
+    }
+
+    public function test_short_dates_are_read_day_first(): void
+    {
+        $this->import($this->row(['Data Agendamento' => '05/12/99', 'Data Visita' => '']));
+        $this->assertSame('2099-12-05', Agendamento::query()->sole()->data->toDateString());
+
+        $this->import($this->row(['Data Agendamento' => '07/12', 'Data Visita' => '']));
+        $this->assertSame('2099-12-05', Agendamento::query()->sole()->data->toDateString());
+    }
+
     public function test_dry_run_changes_nothing(): void
     {
         $this->sheetRows = [$this->row()];
@@ -544,6 +649,13 @@ class ImportSchoolSpreadsheetsTest extends TestCase
             'Data Visita' => '2024-01-05',
             'Comentário' => 'Primeiro contato',
         ], $overrides);
+    }
+
+    /** @param  array<string, mixed>  $row */
+    private function import(array $row): void
+    {
+        $this->sheetRows = [$row];
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
     }
 
     private function workbookContents(): string

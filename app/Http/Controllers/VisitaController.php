@@ -55,6 +55,8 @@ class VisitaController extends Controller
 
         $visits = $this->sellerScope->records(Visita::query(), $user)
             ->when($unitId, fn (Builder $query) => $query->where('unidade_id', $unitId))
+            // Só quem compareceu: data à frente é compromisso, não visita (D-054).
+            ->whereDate('data', '<=', now('America/Sao_Paulo')->toDateString())
             ->with([
                 'unidade:id,nome',
                 'vendedor:id,nome',

@@ -89,6 +89,7 @@ class ImportSchoolSpreadsheets extends Command
                 'completadas' => $result['updated'],
                 'vendedores_criados' => $result['sellers_created'],
                 'agendamentos_criados' => $result['appointments_created'],
+                'agendamentos_atualizados' => $result['appointments_updated'],
                 'visitas_criadas' => $result['visits_created'],
                 'linhas_com_erro' => count($result['failed_rows']),
                 'de_outra_unidade' => $result['other_unit'],
@@ -101,6 +102,7 @@ class ImportSchoolSpreadsheets extends Command
                 $counts['criadas'] ?? 0,
                 $counts['completadas'] ?? 0,
                 $counts['agendamentos_criados'] ?? 0,
+                $counts['agendamentos_atualizados'] ?? 0,
                 $counts['visitas_criadas'] ?? 0,
                 $counts['linhas_com_erro'] ?? 0,
             ];
@@ -120,7 +122,7 @@ class ImportSchoolSpreadsheets extends Command
         }
 
         $this->table(
-            ['Unidade', 'Situação', $dryRun ? 'Seriam criadas' : 'Leads criadas', 'Leads completadas', 'Agendamentos', 'Visitas', 'Linhas com erro'],
+            ['Unidade', 'Situação', $dryRun ? 'Seriam criadas' : 'Leads criadas', 'Leads completadas', 'Agendamentos novos', 'Agendamentos atualizados', 'Visitas', 'Linhas com erro'],
             $rows,
         );
 
