@@ -460,13 +460,20 @@ class LegacyLeadImportService
 
                     $appointment = null;
 
-                    // In fill-only mode an appointment or visit already on that day,
-                    // from any source, is left as it is.
-                    $existingAppointment = $fillOnly && $row['appointment_date'] instanceof CarbonImmutable
-                        ? $lead->agendamentos()
+                    // An appointment or visit already on that day is left as it is.
+                    // The manual import only rewrites the ones it created itself;
+                    // looking only at those duplicated the others.
+                    $existingAppointment = null;
+
+                    if ($row['appointment_date'] instanceof CarbonImmutable) {
+                        $sameDay = $lead->agendamentos()
                             ->whereDate('data', $row['appointment_date']->toDateString())
-                            ->first()
-                        : null;
+                            ->get();
+
+                        if ($fillOnly || ! $sameDay->contains('fonte', self::SOURCE_MANUAL)) {
+                            $existingAppointment = $sameDay->first();
+                        }
+                    }
 
                     if ($existingAppointment !== null) {
                         $appointment = $existingAppointment;
@@ -501,12 +508,16 @@ class LegacyLeadImportService
                         }
                     }
 
-                    $visitExists = $fillOnly
-                        && $row['visit_date'] instanceof CarbonImmutable
-                        && Visita::query()
+                    $visitExists = false;
+
+                    if ($row['visit_date'] instanceof CarbonImmutable) {
+                        $sameDayVisits = Visita::query()
                             ->where('lead_id', $lead->id)
                             ->whereDate('data', $row['visit_date']->toDateString())
-                            ->exists();
+                            ->get(['id', 'fonte']);
+                        $visitExists = $sameDayVisits->isNotEmpty()
+                            && ($fillOnly || ! $sameDayVisits->contains('fonte', self::SOURCE_MANUAL));
+                    }
 
                     if (! $visitExists && $row['visit_date'] instanceof CarbonImmutable) {
                         $visit = $fillOnly ? null : Visita::query()
@@ -517,8 +528,9 @@ class LegacyLeadImportService
                         $visitWasNew = $visit === null;
                         $visit ??= new Visita;
                         $visitStatus = $this->visitStatus($row['status_name']);
+                        // An appointment kept as it was only gets a link it lacks.
                         $linkAppointment = $appointment !== null
-                            && (! $fillOnly || $appointment->visita_id === null);
+                            && (($existingAppointment === null && ! $fillOnly) || $appointment->visita_id === null);
 
                         if (
                             $appointment?->visita_id !== null
