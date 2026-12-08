@@ -103,7 +103,7 @@ class ManagerPanelService
      * Agendamentos desta semana (sem os cancelados) e matrículas da anterior.
      *
      * @param  list<int>  $unitIds
-     * @return array{inicio: string, fim: string, agendamentos: int, por_vir: int, anterior_inicio: string, anterior_fim: string, matriculas_anteriores: int}
+     * @return array{inicio: string, fim: string, agendamentos: int, por_vir: int, anterior_inicio: string, anterior_fim: string, matriculas_anteriores: int, matriculas_na_semana: int, rematriculas_na_semana: int|null}
      */
     private function week(User $user, ?int $unitId, array $unitIds, CarbonImmutable $start, CarbonImmutable $today): array
     {
@@ -113,6 +113,9 @@ class ManagerPanelService
         $appointments = $this->inPeriod(Agendamento::query(), $unitIds, $start->toDateString(), $end->toDateString())
             ->where('status', '!=', 'Cancelado');
 
+        $previous = $this->volumes($user, $unitId, $previousStart->toDateString(), $previousEnd->toDateString());
+        $current = $this->volumes($user, $unitId, $start->toDateString(), $today->toDateString());
+
         return [
             'inicio' => $start->toDateString(),
             'fim' => $end->toDateString(),
@@ -120,7 +123,9 @@ class ManagerPanelService
             'por_vir' => (clone $appointments)->where('status', 'Agendado')->whereDate('data', '>=', $today->toDateString())->count(),
             'anterior_inicio' => $previousStart->toDateString(),
             'anterior_fim' => $previousEnd->toDateString(),
-            'matriculas_anteriores' => $this->volumes($user, $unitId, $previousStart->toDateString(), $previousEnd->toDateString())['sales'],
+            'matriculas_anteriores' => $previous['sales'],
+            'matriculas_na_semana' => $current['sales'],
+            'rematriculas_na_semana' => $current['rematriculas'],
         ];
     }
 
