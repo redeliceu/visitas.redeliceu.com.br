@@ -64,6 +64,25 @@ return [
             ]) : [],
         ],
 
+        // Bases das aplicações do Sponte, só leitura (D-053). O nome do banco
+        // vem do cadastro de cada unidade.
+        'sponte' => [
+            'driver' => 'mysql',
+            'host' => env('SPONTE_DB_HOST', '127.0.0.1'),
+            'port' => env('SPONTE_DB_PORT', '3306'),
+            'database' => null,
+            'username' => env('SPONTE_DB_USERNAME'),
+            'password' => env('SPONTE_DB_PASSWORD'),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                PDO::ATTR_TIMEOUT => 10,
+                Mysql::ATTR_SSL_CA => env('SPONTE_DB_SSL_CA'),
+            ]) : [],
+        ],
+
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),

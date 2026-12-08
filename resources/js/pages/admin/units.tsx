@@ -17,6 +17,9 @@ type Unit = {
     planilha_url: string | null;
     planilha_ciclos: number[];
     planilha_importada_em: string | null;
+    sponte_banco: string | null;
+    sponte_sincronizada_em: string | null;
+    sponte_erro: string | null;
 };
 type Props = {
     units: Unit[];
@@ -31,6 +34,7 @@ const emptyForm = {
     remover_sellflux_token: false,
     planilha_google: '',
     planilha_ciclos: [] as number[],
+    sponte_banco: '',
 };
 
 export default function Units({
@@ -67,6 +71,7 @@ export default function Units({
             nome: unit.nome,
             planilha_google: unit.planilha_url ?? '',
             planilha_ciclos: unit.planilha_ciclos,
+            sponte_banco: unit.sponte_banco ?? '',
         });
         form.clearErrors();
         setShowToken(false);
@@ -189,6 +194,7 @@ export default function Units({
                                 <th>Situação</th>
                                 <th>SellFlux</th>
                                 <th>Planilha</th>
+                                <th>Sponte</th>
                                 <th aria-label="Ações" />
                             </tr>
                         </thead>
@@ -267,6 +273,27 @@ export default function Units({
                                         ) : (
                                             <span className="es-sub">
                                                 Não configurada
+                                            </span>
+                                        )}
+                                    </td>
+                                    <td data-label="Sponte">
+                                        {unit.sponte_banco ? (
+                                            <>
+                                                <span
+                                                    className={`es-pill ${unit.sponte_erro ? 'red' : 'blue'}`}
+                                                >
+                                                    {unit.sponte_banco}
+                                                </span>
+                                                <div className="es-sub">
+                                                    {unit.sponte_erro ??
+                                                        (unit.sponte_sincronizada_em
+                                                            ? `Atualizado em ${unit.sponte_sincronizada_em}`
+                                                            : 'Ainda não sincronizado')}
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <span className="es-sub">
+                                                Não configurado
                                             </span>
                                         )}
                                     </td>
@@ -364,7 +391,7 @@ export default function Units({
                             ))}
                             {units.length === 0 && (
                                 <tr>
-                                    <td className="es-empty" colSpan={5}>
+                                    <td className="es-empty" colSpan={6}>
                                         Nenhuma unidade cadastrada.
                                     </td>
                                 </tr>
@@ -470,6 +497,29 @@ export default function Units({
                             </span>
                         )}
                     </fieldset>
+
+                    <p className="adm-section-title">Matrículas no Sponte</p>
+                    <label className="adm-span">
+                        Banco de dados da unidade
+                        <input
+                            onChange={(event) =>
+                                form.setData('sponte_banco', event.target.value)
+                            }
+                            placeholder="Ex.: unidade_sponte_api"
+                            value={form.data.sponte_banco}
+                        />
+                        <small className="adm-hint">
+                            Base da aplicação que sincroniza o Sponte deste
+                            colégio, de onde vêm as quantidades de matrículas e
+                            rematrículas. Deixe em branco para contar pelo
+                            sistema.
+                        </small>
+                        {form.errors.sponte_banco && (
+                            <span className="field-error">
+                                {form.errors.sponte_banco}
+                            </span>
+                        )}
+                    </label>
 
                     <p className="adm-section-title">
                         Integração com a SellFlux

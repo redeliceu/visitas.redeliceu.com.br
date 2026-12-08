@@ -52,6 +52,17 @@ return [
         'times_limit' => (int) env('SELLFLUX_TIMES_LIMIT', 300),
     ],
 
+    // Matrículas e rematrículas do Sponte, lidas da base de cada unidade (D-053).
+    'sponte' => [
+        // Liga a sincronização agendada.
+        'sync_enabled' => (bool) env('SPONTE_SYNC_ENABLED', false),
+        // Faz as telas contarem pelo Sponte; ligar só depois de conferir os totais.
+        'contagem_enabled' => (bool) env('SPONTE_CONTAGEM_ENABLED', false),
+        'ano_letivo' => (int) env('SPONTE_ANO_LETIVO', 2027),
+        'situacoes' => array_map('trim', explode(',', (string) env('SPONTE_SITUACOES', 'Pré Matrícula'))),
+        'view' => env('SPONTE_DB_VIEW', 'vw_visitas_matriculas'),
+    ],
+
     // Daily import of each school's Google spreadsheet (D-042). The service
     // account JSON stays on the server, outside version control.
     'google_sheets' => [

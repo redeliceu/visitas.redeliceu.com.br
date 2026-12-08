@@ -11,6 +11,8 @@ type Metrics = {
     appointments: number;
     visits: number;
     sales: number;
+    /** Só vem quando a contagem da unidade é a do Sponte. */
+    rematriculas: number | null;
 };
 type Campaign = {
     id: number;
@@ -219,7 +221,10 @@ function Funnel({ metrics, period }: { metrics: Metrics; period: string }) {
             label: 'Matrículas',
             value: metrics.sales,
             icon: 'fa-user-graduate',
-            note: `${conversion(metrics.sales, metrics.visits)} das visitas`,
+            note:
+                metrics.rematriculas === null
+                    ? `${conversion(metrics.sales, metrics.visits)} das visitas`
+                    : `Sponte · ${metrics.rematriculas.toLocaleString('pt-BR')} rematrículas à parte`,
         },
     ];
     const max = Math.max(1, ...steps.map((step) => step.value));
@@ -344,6 +349,9 @@ function UnitCard({
         ['Agendamentos', row?.appointments ?? 0],
         ['Visitas', row?.visits ?? 0],
         ['Matrículas', row?.sales ?? 0],
+        ...(row && row.rematriculas !== null
+            ? [['Rematrículas', row.rematriculas] as [string, number]]
+            : []),
         ['Conversão', conversion(row?.sales ?? 0, row?.visits ?? 0)],
     ];
 

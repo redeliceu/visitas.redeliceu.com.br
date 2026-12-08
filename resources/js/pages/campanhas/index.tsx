@@ -30,6 +30,7 @@ type CampaignUnit = {
         appointments: number;
         visits: number;
         sales: number | null;
+        rematriculas: number | null;
     };
 };
 type Unit = { id: number; nome: string };
@@ -379,6 +380,19 @@ export default function Campaigns({
                                                 <strong>{sales}</strong>
                                             </div>
                                         )}
+                                        {showNumbers &&
+                                            unit.summary.rematriculas !==
+                                                null && (
+                                                <div className="es-stat">
+                                                    <small>Rematrículas</small>
+                                                    <strong>
+                                                        {
+                                                            unit.summary
+                                                                .rematriculas
+                                                        }
+                                                    </strong>
+                                                </div>
+                                            )}
                                     </div>
                                     <p className="es-sub">
                                         Volumes por etapa dentro do período; não

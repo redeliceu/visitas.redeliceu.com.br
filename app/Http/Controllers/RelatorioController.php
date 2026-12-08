@@ -46,7 +46,7 @@ class RelatorioController extends Controller
     public function csv(Request $request, CommercialReportService $reportService): HttpResponse
     {
         [, $filters, $report] = $this->data($request, $reportService);
-        $rows = [['Grupo', 'Nome', 'Leads', 'Agendamentos', 'Visitas', 'Matrículas', 'Lead/Agendamento', 'Agendamento/Visita', 'Visita/Matrícula', 'Lead/Matrícula']];
+        $rows = [['Grupo', 'Nome', 'Leads', 'Agendamentos', 'Visitas', 'Matrículas', 'Rematrículas', 'Lead/Agendamento', 'Agendamento/Visita', 'Visita/Matrícula', 'Lead/Matrícula']];
 
         foreach ([
             ['Geral', [$report['all']]],
@@ -61,6 +61,7 @@ class RelatorioController extends Controller
                     $item['appointments'],
                     $item['visits'],
                     $item['sales'],
+                    $item['rematriculas'] ?? '',
                     $this->percentage($item['appointments'], $item['leads']),
                     $this->percentage($item['visits'], $item['appointments']),
                     $this->percentage($item['sales'], $item['visits']),

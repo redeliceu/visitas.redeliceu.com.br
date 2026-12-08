@@ -54,7 +54,7 @@ class CampanhaController extends Controller
         $unitData = $visibleUnits->map(function (Unidade $unit) use ($campaigns, $reportService, $user, $today, $ownSellerIds, $numbers, $conversionGoals): array {
             /** @var Campanha|null $campaign */
             $campaign = $campaigns->get($unit->id);
-            $summary = ['leads' => 0, 'appointments' => 0, 'visits' => 0, 'sales' => 0];
+            $summary = ['leads' => 0, 'appointments' => 0, 'visits' => 0, 'sales' => 0, 'rematriculas' => null];
             $sellerResults = collect();
 
             if ($campaign?->inicio && $campaign->fim) {
@@ -97,6 +97,7 @@ class CampanhaController extends Controller
             $progress = GoalProgress::percent((int) $summary['sales'], $goal);
             if (! $numbers) {
                 $summary['sales'] = null;
+                $summary['rematriculas'] = null;
             }
 
             return [
