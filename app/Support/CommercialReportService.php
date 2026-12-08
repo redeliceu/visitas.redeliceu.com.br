@@ -9,6 +9,7 @@ use App\Models\Unidade;
 use App\Models\User;
 use App\Models\Vendedor;
 use App\Models\Visita;
+use App\Support\Sponte\SponteEnrollments;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -17,13 +18,14 @@ class CommercialReportService
     public function __construct(
         private readonly UnitAccess $unitAccess,
         private readonly SellerScope $sellerScope,
+        private readonly SponteEnrollments $sponteEnrollments,
     ) {}
 
     /**
      * @return array{
-     *     all: array<string, int|string>,
-     *     byUnit: array<int, array{label: string, unit_id: int, seller_id: int, leads: int, appointments: int, visits: int, sales: int}>,
-     *     bySeller: array<int, array{label: string, unit_id: int, seller_id: int, leads: int, appointments: int, visits: int, sales: int}>,
+     *     all: array<string, int|string|null>,
+     *     byUnit: array<int, array{label: string, unit_id: int, seller_id: int, leads: int, appointments: int, visits: int, sales: int, rematriculas: int|null}>,
+     *     bySeller: array<int, array{label: string, unit_id: int, seller_id: int, leads: int, appointments: int, visits: int, sales: int, rematriculas: int|null}>,
      *     units: \Illuminate\Database\Eloquent\Collection<int, Unidade>,
      *     sellers: \Illuminate\Database\Eloquent\Collection<int, Vendedor>
      * }
@@ -103,7 +105,14 @@ class CommercialReportService
             $sales = $sales->filter(fn (array $sale) => (int) $sale['vendedor_id'] === $sellerId);
         }
 
+        // D-053: por unidade, a quantidade vem do Sponte. Por vendedor continua
+        // a contagem do sistema, porque o Sponte não diz quem vendeu.
+        $sponte = $sellerId === null && $ownSellerIds === null
+            ? $this->sponteEnrollments->byUnit($unitIds, $start, $end)
+            : [];
+
         $row = function (string $label, ?int $targetUnitId = null, ?int $targetSellerId = null) use (
+            $sponte,
             $leads,
             $appointments,
             $visits,
@@ -114,6 +123,12 @@ class CommercialReportService
             $matchSale = fn (array $sale): bool => ($targetUnitId === null || (int) $sale['unidade_id'] === $targetUnitId)
                 && ($targetSellerId === null || (int) $sale['vendedor_id'] === $targetSellerId);
 
+            $fromSponte = $targetSellerId === null
+                ? array_filter($sponte, fn (int $id): bool => $targetUnitId === null || $id === $targetUnitId, ARRAY_FILTER_USE_KEY)
+                : [];
+            $systemSales = $sales->filter($matchSale)
+                ->reject(fn (array $sale): bool => isset($fromSponte[(int) $sale['unidade_id']]));
+
             return [
                 'label' => $label,
                 'unit_id' => $targetUnitId ?? 0,
@@ -121,7 +136,8 @@ class CommercialReportService
                 'leads' => $leads->filter($matches)->count(),
                 'appointments' => $appointments->filter($matches)->count(),
                 'visits' => $visits->filter($matches)->count(),
-                'sales' => $sales->filter($matchSale)->count(),
+                'sales' => $systemSales->count() + array_sum(array_column($fromSponte, 'matriculas')),
+                'rematriculas' => $fromSponte === [] ? null : array_sum(array_column($fromSponte, 'rematriculas')),
             ];
         };
 

@@ -186,7 +186,7 @@ class ManagerPanelService
     }
 
     /**
-     * @return array{leads: int, appointments: int, visits: int, sales: int}
+     * @return array{leads: int, appointments: int, visits: int, sales: int, rematriculas: int|null}
      */
     private function volumes(User $user, ?int $unitId, string $start, string $end): array
     {
@@ -197,6 +197,7 @@ class ManagerPanelService
             'appointments' => (int) $all['appointments'],
             'visits' => (int) $all['visits'],
             'sales' => (int) $all['sales'],
+            'rematriculas' => $all['rematriculas'] === null ? null : (int) $all['rematriculas'],
         ];
     }
 
@@ -482,7 +483,7 @@ class ManagerPanelService
     }
 
     /**
-     * @return list<array{inicio: string, fim: string, parcial: bool, leads: int, appointments: int, visits: int, sales: int}>
+     * @return list<array{inicio: string, fim: string, parcial: bool, leads: int, appointments: int, visits: int, sales: int, rematriculas: int|null}>
      */
     private function trend(User $user, ?int $unitId, string $view, CarbonImmutable $selected, CarbonImmutable $today): array
     {

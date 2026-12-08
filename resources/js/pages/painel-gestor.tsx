@@ -55,6 +55,8 @@ type Volumes = {
     appointments: number;
     visits: number;
     sales: number;
+    /** Só vem quando a contagem da unidade é a do Sponte. */
+    rematriculas: number | null;
 };
 type Rate = { feitos: number; total: number };
 type ConversionGoals = {
@@ -110,7 +112,7 @@ type Props = {
 /** Abaixo disto a taxa é pouco confiável. */
 const SMALL_SAMPLE = 5;
 
-const METRICS: Array<[keyof Volumes, string]> = [
+const METRICS: Array<[Exclude<keyof Volumes, 'rematriculas'>, string]> = [
     ['leads', 'Leads'],
     ['appointments', 'Agendamentos'],
     ['visits', 'Visitas'],
@@ -470,8 +472,20 @@ function OverallFunnel({
                 </p>
                 <p>
                     <b>Agendamentos e visitas:</b> registros do sistema até
-                    hoje, em qualquer situação. <b>Matrículas:</b> visitas
-                    matriculadas e leads marcados como "Matriculado".
+                    hoje, em qualquer situação.{' '}
+                    {overall.rematriculas === null ? (
+                        <>
+                            <b>Matrículas:</b> visitas matriculadas e leads
+                            marcados como "Matriculado".
+                        </>
+                    ) : (
+                        <>
+                            <b>Matrículas:</b> alunos novos em Pré Matrícula no
+                            Sponte. <b>Rematrículas:</b>{' '}
+                            {overall.rematriculas.toLocaleString('pt-BR')}, fora
+                            do funil. Os números por vendedor são os do sistema.
+                        </>
+                    )}
                 </p>
                 {goalsDiffer && (
                     <p>

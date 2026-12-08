@@ -71,7 +71,7 @@ class ManagerPanelTest extends TestCase
                 // 9 de 28 dias: esperado 3; restam 20 dias, 3 matrículas por semana.
                 ->where('goals.0.campanha.esperado', 3)
                 ->where('goals.0.campanha.matriculas_por_semana', 3)
-                ->where('overall', ['leads' => 4, 'appointments' => 2, 'visits' => 2, 'sales' => 1])
+                ->where('overall', ['leads' => 4, 'appointments' => 2, 'visits' => 2, 'sales' => 1, 'rematriculas' => null])
                 ->where('leadSources', ['origens' => [['origem' => 'Manual', 'total' => 4]], 'sem_data' => 0])
                 ->where('totals.current.leads', 2)
                 ->where('totals.previous.leads', 1)

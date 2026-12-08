@@ -14,6 +14,7 @@ type ReportRow = {
     appointments: number;
     visits: number;
     sales: number;
+    rematriculas: number | null;
 };
 type Report = {
     all: ReportRow;
@@ -54,6 +55,7 @@ function ReportTable({ title, rows }: { title: string; rows: ReportRow[] }) {
                             <th>Agendamentos</th>
                             <th>Visitas</th>
                             <th>Matrículas</th>
+                            <th>Rematrículas</th>
                             <th>Lead → Agend.</th>
                             <th>Agend. → Visita</th>
                             <th>Visita → Matrícula</th>
@@ -70,6 +72,7 @@ function ReportTable({ title, rows }: { title: string; rows: ReportRow[] }) {
                                 <td>{row.appointments}</td>
                                 <td>{row.visits}</td>
                                 <td>{row.sales}</td>
+                                <td>{row.rematriculas ?? '—'}</td>
                                 <td>
                                     {percentage(row.appointments, row.leads)}
                                 </td>
@@ -82,7 +85,7 @@ function ReportTable({ title, rows }: { title: string; rows: ReportRow[] }) {
                         ))}
                         {rows.length === 0 && (
                             <tr>
-                                <td className="es-empty" colSpan={9}>
+                                <td className="es-empty" colSpan={10}>
                                     Nenhum registro encontrado no período.
                                 </td>
                             </tr>
@@ -220,6 +223,12 @@ export default function Reports({
                     <small>Matrículas</small>
                     <strong>{report.all.sales}</strong>
                 </div>
+                {report.all.rematriculas !== null && (
+                    <div className="es-stat">
+                        <small>Rematrículas</small>
+                        <strong>{report.all.rematriculas}</strong>
+                    </div>
+                )}
             </div>
             <ReportTable title="Consolidado" rows={[report.all]} />
             <ReportTable title="Por unidade" rows={report.byUnit} />
@@ -227,7 +236,9 @@ export default function Reports({
             <div className="es-panel es-report-note">
                 Os volumes representam eventos datados no período selecionado.
                 As taxas relacionam os volumes das etapas, não conversões de uma
-                mesma coorte. Matrículas comerciais incluem visitas
+                mesma coorte. Nas unidades ligadas ao Sponte, as matrículas e
+                rematrículas por unidade são os contratos em Pré Matrícula. Por
+                vendedor, e nas demais unidades, as matrículas incluem visitas
                 matriculadas, matrículas ativas e registros históricos sem
                 visita vinculada; históricos usam a data de matrícula ou, se
                 ausente, a data do lead.

@@ -88,13 +88,13 @@ class CommercialReportPdf
     private function tableHeader(): void
     {
         $this->stream .= $this->rectangle(35, $this->y - 7, self::WIDTH - 70, 21, '0.89 0.93 0.97');
-        $labels = ['Unidade / Vendedor', 'Leads', 'Agend.', 'Visitas', 'Matric.', 'L/A', 'A/V', 'V/M', 'L/M'];
+        $labels = ['Unidade / Vendedor', 'Leads', 'Agend.', 'Visitas', 'Matric.', 'Remat.', 'L/A', 'A/V', 'V/M', 'L/M'];
         $this->writeCells($labels, true);
         $this->y -= 24;
     }
 
     /**
-     * @param  array<string, int|string>  $row
+     * @param  array<string, int|string|null>  $row
      */
     private function tableRow(array $row): void
     {
@@ -108,6 +108,7 @@ class CommercialReportPdf
             (string) $appointments,
             (string) $visits,
             (string) $sales,
+            (string) ($row['rematriculas'] ?? '-'),
             $this->percentage($appointments, $lead),
             $this->percentage($visits, $appointments),
             $this->percentage($sales, $visits),
@@ -123,7 +124,7 @@ class CommercialReportPdf
      */
     private function writeCells(array $cells, bool $bold): void
     {
-        $widths = [206, 57, 65, 65, 65, 65, 65, 65, 65];
+        $widths = [196, 52, 58, 58, 58, 58, 62, 62, 62, 62];
         $x = 40;
         foreach ($widths as $index => $width) {
             $this->stream .= $this->text(

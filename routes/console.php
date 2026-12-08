@@ -29,6 +29,12 @@ Schedule::command('planilhas:importar-leads')
     ->withoutOverlapping(120)
     ->when(fn (): bool => (bool) config('services.google_sheets.import_enabled'));
 
+// D-053: matrículas do Sponte. Off until SPONTE_SYNC_ENABLED is set.
+Schedule::command('sponte:sincronizar')
+    ->hourly()
+    ->withoutOverlapping(30)
+    ->when(fn (): bool => (bool) config('services.sponte.sync_enabled'));
+
 // D-043: apuração dos desafios entre unidades a cada 15 minutos.
 Schedule::command('desafios:apurar')
     ->everyFifteenMinutes()

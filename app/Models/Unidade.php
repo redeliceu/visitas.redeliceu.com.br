@@ -13,6 +13,9 @@ use Illuminate\Support\Carbon;
  * @property ?string $sellflux_project_id
  * @property ?Carbon $sellflux_token_updated_at
  * @property ?string $planilha_google_id
+ * @property ?string $sponte_banco
+ * @property ?Carbon $sponte_sincronizada_em
+ * @property ?string $sponte_erro
  * @property ?list<int> $planilha_ciclos
  * @property ?Carbon $planilha_importada_em
  * @property ?int $meta_semanal
@@ -55,6 +58,7 @@ class Unidade extends Model
             'sellflux_token' => 'encrypted',
             'sellflux_token_updated_at' => 'datetime',
             'planilha_importada_em' => 'datetime',
+            'sponte_sincronizada_em' => 'datetime',
             'planilha_ciclos' => 'array',
         ];
     }

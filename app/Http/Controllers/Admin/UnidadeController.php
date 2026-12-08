@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Ciclo;
 use App\Models\SellfluxAtendente;
+use App\Models\SponteMatricula;
 use App\Models\Unidade;
 use App\Models\User;
 use App\Support\GoogleSheets\GoogleCredentialsMissing;
@@ -39,7 +40,7 @@ class UnidadeController extends Controller
                 ->orderBy('nome')
                 ->withCount(['sellfluxAtendentes as atendentes_pendentes' => fn ($query) => $query
                     ->where('situacao', SellfluxAtendente::PENDENTE)])
-                ->get(['id', 'nome', 'ativo', 'sellflux_token', 'sellflux_project_id', 'sellflux_token_updated_at', 'planilha_google_id', 'planilha_ciclos', 'planilha_importada_em'])
+                ->get(['id', 'nome', 'ativo', 'sellflux_token', 'sellflux_project_id', 'sellflux_token_updated_at', 'planilha_google_id', 'planilha_ciclos', 'planilha_importada_em', 'sponte_banco', 'sponte_sincronizada_em', 'sponte_erro'])
                 ->map(fn (Unidade $unit): array => [
                     'id' => $unit->id,
                     'nome' => $unit->nome,
@@ -53,6 +54,9 @@ class UnidadeController extends Controller
                         : null,
                     'planilha_ciclos' => SheetCycles::of($unit),
                     'planilha_importada_em' => $unit->planilha_importada_em?->format('d/m/Y H:i'),
+                    'sponte_banco' => $unit->sponte_banco,
+                    'sponte_sincronizada_em' => $unit->sponte_sincronizada_em?->timezone('America/Sao_Paulo')->format('d/m/Y H:i'),
+                    'sponte_erro' => $unit->sponte_erro,
                 ]),
             'cycles' => Ciclo::query()->where('ativo', true)->orderBy('id')->get(['id', 'nome']),
             'googleServiceAccount' => GoogleDriveClient::serviceAccountEmail(),
@@ -66,10 +70,12 @@ class UnidadeController extends Controller
             'nome' => ['required', 'string', 'max:255', 'unique:unidades,nome'],
             ...$this->tokenRules(),
             ...$this->sheetRules(),
+            ...$this->sponteRules(),
         ]);
 
         $unit = new Unidade(['nome' => $data['nome']]);
         $this->applySheet($unit, $data);
+        $this->applySponte($unit, $data);
         $confirmed = $this->applyToken($unit, $data, $this->authenticatedUser($request));
         $unit->save();
 
@@ -85,12 +91,20 @@ class UnidadeController extends Controller
             ],
             ...$this->tokenRules(),
             ...$this->sheetRules(),
+            ...$this->sponteRules($unidade),
         ]);
 
         $unidade->fill(['nome' => $data['nome']]);
         $this->applySheet($unidade, $data);
+        $this->applySponte($unidade, $data);
         $confirmed = $this->applyToken($unidade, $data, $this->authenticatedUser($request));
+        $changedBase = $unidade->isDirty('sponte_banco');
         $unidade->save();
+
+        // Os contratos copiados eram da base anterior.
+        if ($changedBase) {
+            SponteMatricula::query()->where('unidade_id', $unidade->id)->delete();
+        }
 
         return $this->saved('Unidade atualizada.', $confirmed);
     }
@@ -191,6 +205,37 @@ class UnidadeController extends Controller
             $result['failed_rows'] === [] ? '' : '; '.count($result['failed_rows']).' linha(s) precisariam de revisão',
             $result['other_unit'] === 0 ? '' : '; '.$result['other_unit'].' linha(s) de ciclos do outro colégio',
         ));
+    }
+
+    /**
+     * Cada unidade tem a própria base; repetir uma contaria os alunos duas vezes.
+     *
+     * @return array<string, array<int, mixed>>
+     */
+    private function sponteRules(?Unidade $unit = null): array
+    {
+        return [
+            'sponte_banco' => [
+                'sometimes', 'nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9_]+$/',
+                Rule::unique('unidades', 'sponte_banco')->ignore($unit?->id),
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function applySponte(Unidade $unit, array $data): void
+    {
+        if (! array_key_exists('sponte_banco', $data)) {
+            return;
+        }
+
+        $unit->forceFill(['sponte_banco' => $data['sponte_banco'] ?: null]);
+
+        if ($unit->isDirty('sponte_banco')) {
+            $unit->forceFill(['sponte_sincronizada_em' => null, 'sponte_erro' => null]);
+        }
     }
 
     /**
