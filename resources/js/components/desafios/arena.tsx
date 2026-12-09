@@ -343,7 +343,7 @@ export function RaceTrack({
     const boosts = useBoosts(challenge.rows, challenge.unidade);
     const isRace = challenge.tipo === 'corrida';
     const individual = challenge.modo === 'individual';
-    const bySeller = challenge.tipo === 'melhor_vendedor';
+    const bySeller = challenge.por_vendedor;
     const colorIndex = useMemo(() => {
         const sorted = [...challenge.rows].map((row) => row.key).sort();
 
@@ -478,6 +478,19 @@ export function RaceTrack({
                                                     ? `+${row.pontos} pts`
                                                     : ' '}
                                     </span>
+                                    {row.destaque && (
+                                        <span
+                                            style={{
+                                                fontSize: 11,
+                                                opacity: 0.85,
+                                            }}
+                                            title="Vendedor destaque da escola"
+                                        >
+                                            ⭐ {row.destaque.nome}
+                                            {row.destaque.taxa !== null &&
+                                                ` · ${row.destaque.taxa}%`}
+                                        </span>
+                                    )}
                                 </span>
                                 <span className="mm-rail">
                                     <span className="mm-rail-inner">
@@ -631,9 +644,12 @@ export function RaceTrack({
                                                 (isRace &&
                                                     challenge.alvo !== null)
                                               ? `${row.valor} de ${individual ? row.meta : challenge.alvo}`
-                                              : row.valor === 1
-                                                ? singular(challenge.unidade)
-                                                : challenge.unidade}
+                                              : challenge.conversao &&
+                                                  row.base != null
+                                                ? `de ${row.base} · ${row.taxa ?? 0}%`
+                                                : row.valor === 1
+                                                  ? singular(challenge.unidade)
+                                                  : challenge.unidade}
                                     </span>
                                 </span>
                             </motion.li>
@@ -907,7 +923,7 @@ export function VictoryOverlay({
     const others = challenge.rows
         .filter((row) => row !== winner && row.pontos > 0)
         .slice(0, 2);
-    const bySeller = challenge.tipo === 'melhor_vendedor';
+    const bySeller = challenge.por_vendedor;
     const name = bySeller ? winner?.rotulo.split(' · ')[0] : winner?.rotulo;
     const hits = goalHits(challenge);
 
@@ -1029,7 +1045,7 @@ export function VictoryOverlay({
                     {winner.alcancado_em && (
                         <> · chegou em {formatDateTime(winner.alcancado_em)}</>
                     )}
-                    {!bySeller && winner.pontos > 0 && (
+                    {winner.pontos > 0 && (
                         <>
                             {' '}
                             ·{' '}

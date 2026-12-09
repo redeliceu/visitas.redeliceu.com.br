@@ -87,6 +87,10 @@ const tipoRegras: Record<Challenge['tipo'], string> = {
         'Vence quem tiver mais visitas realizadas no período e lançadas no sistema até 24 h após o fim.',
     melhor_vendedor:
         'Ranking de vendedores por matrículas no período. É destaque individual: não soma pontos para a unidade.',
+    conversao_visita_matricula:
+        'Vence quem converteu mais visitas do período em matrícula. A taxa (matrículas sobre visitas) desempata e aparece ao lado do volume.',
+    conversao_lead_visita:
+        'Vence quem converteu mais leads do período em visitas. A taxa (visitas sobre leads) desempata e aparece ao lado do volume.',
 };
 
 export default function DesafioShow({
@@ -408,7 +412,7 @@ export default function DesafioShow({
                                             </span>
                                         ),
                                     )}
-                                    {challenge.tipo === 'melhor_vendedor' && (
+                                    {challenge.por_vendedor && (
                                         <span>
                                             Sem vendedor vinculado:{' '}
                                             <strong>

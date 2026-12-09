@@ -20,6 +20,8 @@ use Illuminate\Support\Carbon;
  * @property array<int, int> $unidade_ids
  * @property array<int, int>|null $metas
  * @property string|null $metrica
+ * @property bool $por_vendedor
+ * @property string|null $disputa
  * @property Carbon|null $terminou_em
  * @property Carbon|null $congelado_em
  * @property Carbon|null $cancelado_em
@@ -33,7 +35,28 @@ class Desafio extends Model
 
     public const TIPO_MAIS_VISITAS = 'mais_visitas';
 
+    /** Legado: antes da opção "considerar vendedores"; não pontua unidades. */
     public const TIPO_MELHOR_VENDEDOR = 'melhor_vendedor';
+
+    public const TIPO_CONVERSAO_VISITA_MATRICULA = 'conversao_visita_matricula';
+
+    public const TIPO_CONVERSAO_LEAD_VISITA = 'conversao_lead_visita';
+
+    public const DISPUTA_MATRICULAS = 'matriculas';
+
+    public const DISPUTA_VISITAS = 'visitas';
+
+    public const DISPUTA_CONVERSAO_VISITA_MATRICULA = 'conv_visita_matricula';
+
+    public const DISPUTA_CONVERSAO_LEAD_VISITA = 'conv_lead_visita';
+
+    /** O que a missão individual pode destacar por vendedor. */
+    public const DISPUTAS = [
+        self::DISPUTA_MATRICULAS,
+        self::DISPUTA_VISITAS,
+        self::DISPUTA_CONVERSAO_VISITA_MATRICULA,
+        self::DISPUTA_CONVERSAO_LEAD_VISITA,
+    ];
 
     /** Missão individual: cada escola persegue a própria meta (D-044). */
     public const TIPO_META_UNIDADE = 'meta_unidade';
@@ -51,6 +74,8 @@ class Desafio extends Model
         self::TIPO_MAIS_MATRICULAS,
         self::TIPO_MAIS_VISITAS,
         self::TIPO_MELHOR_VENDEDOR,
+        self::TIPO_CONVERSAO_VISITA_MATRICULA,
+        self::TIPO_CONVERSAO_LEAD_VISITA,
     ];
 
     public const STATUS_AGENDADO = 'agendado';
@@ -86,6 +111,8 @@ class Desafio extends Model
         'unidade_ids',
         'metas',
         'metrica',
+        'por_vendedor',
+        'disputa',
         'terminou_em',
         'congelado_em',
         'cancelado_em',
@@ -101,6 +128,7 @@ class Desafio extends Model
             'pontos' => 'integer',
             'unidade_ids' => 'array',
             'metas' => 'array',
+            'por_vendedor' => 'boolean',
             'terminou_em' => 'datetime',
             'congelado_em' => 'datetime',
             'cancelado_em' => 'datetime',
@@ -130,18 +158,59 @@ class Desafio extends Model
         return $meta > 0 ? $meta : null;
     }
 
-    public function contaVisitas(): bool
+    /** O que a contagem principal mede (a meta, na individual). */
+    public function disputa(): string
     {
         if ($this->individual()) {
-            return $this->metrica === self::METRICA_VISITAS;
+            return $this->metrica === self::METRICA_VISITAS ? self::DISPUTA_VISITAS : self::DISPUTA_MATRICULAS;
         }
 
-        return $this->tipo === self::TIPO_MAIS_VISITAS;
+        return match ($this->tipo) {
+            self::TIPO_MAIS_VISITAS => self::DISPUTA_VISITAS,
+            self::TIPO_CONVERSAO_VISITA_MATRICULA => self::DISPUTA_CONVERSAO_VISITA_MATRICULA,
+            self::TIPO_CONVERSAO_LEAD_VISITA => self::DISPUTA_CONVERSAO_LEAD_VISITA,
+            default => self::DISPUTA_MATRICULAS,
+        };
     }
 
+    /** Disputa usada para destacar o vendedor de cada escola na missão individual. */
+    public function disputaDestaque(): string
+    {
+        return $this->disputa ?? $this->disputa();
+    }
+
+    public function contaVisitas(): bool
+    {
+        return $this->disputa() === self::DISPUTA_VISITAS;
+    }
+
+    public function conversao(): bool
+    {
+        return in_array($this->disputa(), [self::DISPUTA_CONVERSAO_VISITA_MATRICULA, self::DISPUTA_CONVERSAO_LEAD_VISITA], true);
+    }
+
+    /** Os registros contados são visitas (e não matrículas ou leads). */
+    public function registrosSaoVisitas(): bool
+    {
+        return in_array($this->disputa(), [self::DISPUTA_VISITAS, self::DISPUTA_CONVERSAO_VISITA_MATRICULA], true);
+    }
+
+    /** Vendedores disputam entre si no placar (opção "considerar vendedores" ou tipo legado). */
     public function porVendedor(): bool
     {
-        return $this->tipo === self::TIPO_MELHOR_VENDEDOR;
+        return $this->tipo === self::TIPO_MELHOR_VENDEDOR || $this->vendedorPontuaUnidade();
+    }
+
+    /** Com a opção marcada numa missão geral, a unidade do vendedor leva os pontos. */
+    public function vendedorPontuaUnidade(): bool
+    {
+        return (bool) $this->por_vendedor && ! $this->individual();
+    }
+
+    /** Na individual, a opção só destaca o vendedor de cada escola. */
+    public function comDestaque(): bool
+    {
+        return (bool) $this->por_vendedor && $this->individual();
     }
 
     public function status(?CarbonInterface $now = null): string

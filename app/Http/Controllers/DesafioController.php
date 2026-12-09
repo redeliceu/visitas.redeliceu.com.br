@@ -39,6 +39,8 @@ class DesafioController extends Controller
         Desafio::TIPO_MAIS_MATRICULAS => 'Mais matrículas',
         Desafio::TIPO_MAIS_VISITAS => 'Mais visitas',
         Desafio::TIPO_MELHOR_VENDEDOR => 'Melhor vendedor',
+        Desafio::TIPO_CONVERSAO_VISITA_MATRICULA => 'Conversão de visitas em matrícula',
+        Desafio::TIPO_CONVERSAO_LEAD_VISITA => 'Conversão de leads em visitas',
     ];
 
     public function __construct(
@@ -161,11 +163,13 @@ class DesafioController extends Controller
         // Retroativo (R-05): o início pode estar no passado, sem limite, e conta desde 00:00 daquele dia.
         $retroativo = $request->boolean('retroativo');
         $data = $request->validate([
-            'tipo' => ['required', Rule::in(Desafio::TIPOS)],
+            'tipo' => ['required', Rule::in(array_diff(Desafio::TIPOS, [Desafio::TIPO_MELHOR_VENDEDOR]))],
             'retroativo' => ['nullable', 'boolean'],
             'titulo' => ['nullable', 'string', 'max:120'],
             'referencia' => ['nullable', Rule::in(['hoje', 'semana', 'mes', 'campanha', 'datas'])],
             'metrica' => ['nullable', Rule::in(Desafio::METRICAS)],
+            'por_vendedor' => ['nullable', 'boolean'],
+            'disputa' => ['nullable', Rule::in(Desafio::DISPUTAS)],
             'metas' => [Rule::requiredIf($individual), 'nullable', 'array'],
             'metas.*' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'alvo' => [Rule::requiredIf($request->input('tipo') === Desafio::TIPO_CORRIDA), 'nullable', 'integer', 'min:1', 'max:500'],
@@ -213,6 +217,8 @@ class DesafioController extends Controller
 
         $tipo = (string) $data['tipo'];
         $metrica = $individual ? (string) ($data['metrica'] ?? Desafio::METRICA_MATRICULAS) : null;
+        $porVendedor = $request->boolean('por_vendedor');
+        $disputa = $individual && $porVendedor ? (string) ($data['disputa'] ?? $metrica) : null;
         $alvo = $tipo === Desafio::TIPO_CORRIDA ? (int) $data['alvo'] : null;
         $titulo = trim((string) ($data['titulo'] ?? ''));
         if ($titulo === '') {
@@ -223,8 +229,8 @@ class DesafioController extends Controller
                     'mes' => 'Meta do mês',
                     'campanha' => 'Meta da campanha',
                 ][$data['referencia'] ?? ''] ?? 'Meta da escola').($metrica === Desafio::METRICA_VISITAS ? ' · visitas' : ''),
-                $alvo === 1 => 'Primeira matrícula',
-                default => self::TITULOS[$tipo].($alvo ? " ({$alvo} matrículas)" : ''),
+                $alvo === 1 => 'Primeira matrícula'.($porVendedor ? ' · vendedores' : ''),
+                default => self::TITULOS[$tipo].($alvo ? " ({$alvo} matrículas)" : '').($porVendedor ? ' · vendedores' : ''),
             };
         }
 
@@ -239,6 +245,8 @@ class DesafioController extends Controller
             'unidade_ids' => $unitIds,
             'metas' => $metas,
             'metrica' => $metrica,
+            'por_vendedor' => $porVendedor,
+            'disputa' => $disputa,
             'criado_por' => $user->id,
         ]);
 
@@ -388,13 +396,23 @@ class DesafioController extends Controller
             'congelado_em' => $desafio->congelado_em?->toIso8601String(),
             'terminou_em' => $terminou?->toIso8601String(),
             'resultado_oficial_em' => $terminou?->addHours(Desafio::JANELA_CONFERENCIA_HORAS)->toIso8601String(),
-            'unidade' => $desafio->contaVisitas() ? 'visitas' : 'matrículas',
+            'unidade' => $desafio->disputa() === Desafio::DISPUTA_CONVERSAO_LEAD_VISITA || $desafio->contaVisitas() ? 'visitas' : 'matrículas',
+            'por_vendedor' => $desafio->porVendedor(),
+            'conversao' => $desafio->conversao(),
+            'disputa_destaque' => $desafio->comDestaque() ? $desafio->disputaDestaque() : null,
             'rows' => collect($placar['rows'])->map(fn (array $row): array => [
                 'key' => $row['key'],
                 'unidade_id' => $row['unidade_id'],
                 'rotulo' => $row['rotulo'],
                 'meta' => $numbers || in_array((int) $row['unidade_id'], $ownUnits, true) ? $row['meta'] : null,
                 'valor' => $numbers || in_array((int) $row['unidade_id'], $ownUnits, true) ? $row['valor'] : null,
+                'base' => $numbers || in_array((int) $row['unidade_id'], $ownUnits, true) ? $row['base'] : null,
+                'taxa' => $row['taxa'],
+                'destaque' => $row['destaque'] === null ? null : [
+                    ...$row['destaque'],
+                    'valor' => $numbers || in_array((int) $row['unidade_id'], $ownUnits, true) ? $row['destaque']['valor'] : null,
+                    'base' => $numbers || in_array((int) $row['unidade_id'], $ownUnits, true) ? $row['destaque']['base'] : null,
+                ],
                 'posicao' => $row['posicao'],
                 'pontos' => $row['pontos'],
                 'progresso' => $row['progresso'],
@@ -420,7 +438,7 @@ class DesafioController extends Controller
         $sellers = Vendedor::query()->whereIn('id', $sellerIds)->pluck('nome', 'id');
 
         /** @var Collection<int, string|null> $alunos */
-        $alunos = $desafio->contaVisitas()
+        $alunos = $desafio->registrosSaoVisitas()
             ? Visita::query()->whereIn('id', $ids)->pluck('aluno', 'id')
             : Matricula::query()->whereIn('id', $ids)->with(['lead:id,aluno', 'visita:id,aluno'])->get()
                 ->mapWithKeys(fn (Matricula $m): array => [$m->id => $m->visita->aluno ?? $m->lead?->aluno]);

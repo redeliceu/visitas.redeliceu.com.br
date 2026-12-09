@@ -14,9 +14,11 @@ use Illuminate\Support\Carbon;
  * @property string $rotulo
  * @property int $posicao
  * @property int $valor
+ * @property int|null $base
  * @property int $pontos
  * @property Carbon|null $alcancado_em
  * @property array<int, array<string, mixed>> $registros
+ * @property array{vendedor_id: int, nome: string, valor: int, base: int|null, taxa: float|null}|null $destaque
  */
 class DesafioResultado extends Model
 {
@@ -29,9 +31,11 @@ class DesafioResultado extends Model
         'rotulo',
         'posicao',
         'valor',
+        'base',
         'pontos',
         'alcancado_em',
         'registros',
+        'destaque',
     ];
 
     protected function casts(): array
@@ -39,9 +43,11 @@ class DesafioResultado extends Model
         return [
             'posicao' => 'integer',
             'valor' => 'integer',
+            'base' => 'integer',
             'pontos' => 'integer',
             'alcancado_em' => 'datetime',
             'registros' => 'array',
+            'destaque' => 'array',
         ];
     }
 

@@ -23,6 +23,16 @@ export type ChallengeRow = {
     progresso: number;
     chegou: boolean;
     alcancado_em: string | null;
+    /** Conversões: quantos tinham chance de converter e a taxa em %. */
+    base?: number | null;
+    taxa?: number | null;
+    /** Missão individual com vendedores: quem mais se destaca na escola. */
+    destaque?: {
+        nome: string;
+        valor: number | null;
+        base: number | null;
+        taxa: number | null;
+    } | null;
 };
 
 export type ChallengeStatus =
@@ -40,7 +50,9 @@ export type Challenge = {
         | 'corrida'
         | 'mais_matriculas'
         | 'mais_visitas'
-        | 'melhor_vendedor';
+        | 'melhor_vendedor'
+        | 'conversao_visita_matricula'
+        | 'conversao_lead_visita';
     /** Individual: cada escola contra a própria meta. Geral: todas disputam entre si. */
     modo: 'individual' | 'geral';
     alvo: number | null;
@@ -54,6 +66,10 @@ export type Challenge = {
     terminou_em: string | null;
     resultado_oficial_em: string | null;
     unidade: string;
+    /** Vendedores disputam no placar (opção "considerar vendedores" ou tipo antigo). */
+    por_vendedor: boolean;
+    conversao: boolean;
+    disputa_destaque: string | null;
     rows: ChallengeRow[];
 };
 
@@ -273,7 +289,9 @@ export function scoringRule(challenge: Challenge): string {
         return `Cada escola que bater a própria meta leva ${challenge.pontos} ${challenge.pontos === 1 ? 'ponto' : 'pontos'}`;
     }
 
-    return pointsTable(challenge.pontos);
+    return challenge.por_vendedor
+        ? `${pointsTable(challenge.pontos)} · pela unidade do melhor vendedor`
+        : pointsTable(challenge.pontos);
 }
 
 /** Escolas que bateram a meta numa missão individual. */

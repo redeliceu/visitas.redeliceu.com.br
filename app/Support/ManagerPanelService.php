@@ -35,7 +35,7 @@ class ManagerPanelService
 
     private const FOLLOW_UP_STATUSES = ['Atendendo', 'Em Negociação', 'Agendado'];
 
-    private const ENROLLED_VISIT_STATUSES = ['Matriculado', 'Matrícula'];
+    public const ENROLLED_VISIT_STATUSES = ['Matriculado', 'Matrícula'];
 
     public function __construct(
         private readonly CommercialReportService $reportService,
