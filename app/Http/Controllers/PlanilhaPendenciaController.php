@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Console\Commands\ImportSchoolSpreadsheets;
 use App\Models\PlanilhaSincronizacao;
 use App\Models\Unidade;
 use App\Models\User;
 use App\Support\UnitAccess;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -44,6 +47,7 @@ class PlanilhaPendenciaController extends Controller
         return Inertia::render('planilha/pendencias', [
             'units' => $units->map(fn (Unidade $unit) => ['id' => $unit->id, 'nome' => $unit->nome]),
             'selectedUnitId' => $unitId,
+            'canSync' => in_array($user->role, [User::ROLE_MASTER, User::ROLE_GESTOR], true),
             'syncs' => $withSheet->map(function (Unidade $unit) use ($latest) {
                 $sync = $latest->get($unit->id);
 
@@ -61,5 +65,28 @@ class PlanilhaPendenciaController extends Controller
                 ];
             })->values(),
         ]);
+    }
+
+    /**
+     * "Sincronizar agora": lê a planilha da unidade na hora, como a rodada
+     * completa do agendamento. A planilha continua mandando (D-054).
+     */
+    public function sync(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User, 401);
+        $data = $request->validate(['unidade_id' => ['required', 'integer']]);
+        abort_unless($this->unitAccess->availableUnits($user)->contains('id', (int) $data['unidade_id']), 404);
+        $unit = Unidade::query()->findOrFail((int) $data['unidade_id']);
+        abort_unless(filled($unit->planilha_google_id), 404);
+
+        set_time_limit(180);
+        $exitCode = Artisan::call('planilhas:importar-leads', ['--unidade' => $unit->id]);
+
+        return match ($exitCode) {
+            ImportSchoolSpreadsheets::BUSY => back()->with('warning', "A planilha de {$unit->nome} já está sendo sincronizada. Aguarde um instante."),
+            0 => back()->with('success', "Planilha de {$unit->nome} sincronizada."),
+            default => back()->with('warning', "A sincronização de {$unit->nome} encontrou um problema; veja o motivo abaixo."),
+        };
     }
 }

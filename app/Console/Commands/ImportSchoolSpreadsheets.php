@@ -10,6 +10,7 @@ use App\Support\GoogleSheets\GoogleDriveRequestFailed;
 use App\Support\LegacyImportReport;
 use App\Support\LegacyLeadImportService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -26,8 +27,16 @@ class ImportSchoolSpreadsheets extends Command
 {
     public const REPORT_DIRECTORY = 'importacoes-planilhas';
 
+    /** Todas as unidades pedidas já estavam sendo sincronizadas por outra execução. */
+    public const BUSY = 3;
+
+    private const SKIPPED = 'sem mudança';
+
+    private const BUSY_SITUATION = 'em andamento';
+
     protected $signature = 'planilhas:importar-leads
         {--unidade= : Só esta unidade}
+        {--somente-alteradas : Pula a unidade cuja planilha não mudou desde a última importação}
         {--dry-run : Baixa e processa a planilha, mas não altera nada no sistema}';
 
     protected $description = 'Importa as planilhas Google dos colégios: cria leads novas e completa campos vazios das existentes';
@@ -66,13 +75,36 @@ class ImportSchoolSpreadsheets extends Command
 
         $rows = [];
         $failed = false;
+        $onlyChanged = (bool) $this->option('somente-alteradas');
+        $busy = 0;
 
         foreach ($units as $unit) {
-            [$situation, $result, $message] = $this->importUnit($importer, $drive, $unit, $dryRun);
+            // Uma unidade por vez: o agendamento, o botão e o comando manual não se atropelam.
+            $lock = Cache::lock('planilha-sync:'.$unit->id, 900);
+            if (! $lock->get()) {
+                $busy++;
+                $rows[] = [$unit->id, self::BUSY_SITUATION, 0, 0, 0, 0, 0, 0];
+
+                continue;
+            }
+
+            try {
+                [$situation, $result, $message] = $this->importUnit($importer, $drive, $unit, $dryRun, $onlyChanged);
+            } finally {
+                $lock->release();
+            }
+
+            if ($situation === self::SKIPPED) {
+                $rows[] = [$unit->id, $situation, 0, 0, 0, 0, 0, 0];
+
+                continue;
+            }
+
             $failed = $failed || $situation !== 'ok';
 
             // Guarda o que não entrou para a tela "Pendências da planilha" (só execuções reais).
-            if (! $dryRun) {
+            // Erro repetido na rodada frequente não gera um registro novo a cada 15 minutos.
+            if (! $dryRun && ! ($onlyChanged && $this->repeatsLastError($unit, $message))) {
                 PlanilhaSincronizacao::query()->create([
                     'unidade_id' => $unit->id,
                     'executada_em' => now(),
@@ -126,7 +158,24 @@ class ImportSchoolSpreadsheets extends Command
             $rows,
         );
 
+        if ($busy > 0 && $busy === $units->count()) {
+            $this->warn('Já existe uma sincronização em andamento para esta planilha.');
+
+            return self::BUSY;
+        }
+
         return $failed ? self::FAILURE : self::SUCCESS;
+    }
+
+    private function repeatsLastError(Unidade $unit, ?string $message): bool
+    {
+        if ($message === null) {
+            return false;
+        }
+
+        $last = PlanilhaSincronizacao::query()->where('unidade_id', $unit->id)->latest('id')->first();
+
+        return $last?->situacao === PlanilhaSincronizacao::SITUACAO_ERRO && $last->erro === $message;
     }
 
     /**
@@ -139,6 +188,7 @@ class ImportSchoolSpreadsheets extends Command
         GoogleDriveClient $drive,
         Unidade $unit,
         bool $dryRun,
+        bool $onlyChanged = false,
     ): array {
         $path = tempnam(sys_get_temp_dir(), 'planilha-');
 
@@ -147,6 +197,13 @@ class ImportSchoolSpreadsheets extends Command
         }
 
         try {
+            // Capturada antes do download: edição durante a leitura derruba a igualdade e entra na próxima rodada.
+            $fingerprint = $drive->fingerprint((string) $unit->planilha_google_id);
+
+            if ($onlyChanged && $fingerprint === $unit->planilha_versao) {
+                return [self::SKIPPED, null, null];
+            }
+
             $drive->downloadSpreadsheet((string) $unit->planilha_google_id, $path);
             $result = $importer->importFile($path, $unit->id, null, fillOnly: true, dryRun: $dryRun);
         } catch (GoogleDriveRequestFailed $exception) {
@@ -168,7 +225,7 @@ class ImportSchoolSpreadsheets extends Command
         }
 
         if (! $dryRun) {
-            $unit->forceFill(['planilha_importada_em' => now()])->save();
+            $unit->forceFill(['planilha_importada_em' => now(), 'planilha_versao' => $fingerprint])->save();
         }
 
         Storage::disk('local')->put(

@@ -74,6 +74,9 @@ Route::middleware(['auth', 'active'])->group(function () {
 
     Route::middleware('role:master,gestor')->group(function () {
         Route::get('/painel-gestor', ManagerPanelController::class)->name('painel-gestor');
+        Route::post('/planilha/sincronizar', [PlanilhaPendenciaController::class, 'sync'])
+            ->middleware('throttle:6,1')
+            ->name('planilha.sincronizar');
         Route::post('/turmas', [TurmaController::class, 'store'])->name('turmas.store');
         Route::post('/turmas/criar-em-lote', [TurmaController::class, 'bulkStore'])->name('turmas.bulk-store');
         Route::put('/turmas/{turma}', [TurmaController::class, 'update'])->name('turmas.update');

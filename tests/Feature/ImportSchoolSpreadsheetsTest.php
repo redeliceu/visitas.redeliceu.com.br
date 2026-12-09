@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\ImportSchoolSpreadsheets;
 use App\Models\Agendamento;
 use App\Models\Lead;
 use App\Models\LeadHistory;
@@ -56,6 +57,8 @@ class ImportSchoolSpreadsheetsTest extends TestCase
 
     private ?int $driveStatus = null;
 
+    private string $modifiedTime = '2026-12-09T10:00:00.000Z';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -86,7 +89,7 @@ class ImportSchoolSpreadsheetsTest extends TestCase
 
                 return ($query['alt'] ?? null) === 'media'
                     ? Http::response($this->workbookContents())
-                    : Http::response(['id' => self::FILE_ID, 'name' => 'Leads Centro', 'mimeType' => $this->mimeType]);
+                    : Http::response(['id' => self::FILE_ID, 'name' => 'Leads Centro', 'mimeType' => $this->mimeType, 'modifiedTime' => $this->modifiedTime]);
             }
 
             if ($path === '/drive/v3/files/'.self::FILE_ID.'/export') {
@@ -357,14 +360,81 @@ class ImportSchoolSpreadsheetsTest extends TestCase
             ->assertFailed();
     }
 
-    public function test_the_import_is_scheduled_on_weekdays_at_nine(): void
+    public function test_the_import_runs_every_fifteen_minutes_for_changes_and_fully_on_weekdays_at_nine(): void
     {
-        $event = collect(app(Schedule::class)->events())
-            ->first(fn ($event): bool => str_contains((string) $event->command, 'planilhas:importar-leads'));
+        $events = collect(app(Schedule::class)->events())
+            ->filter(fn ($event): bool => str_contains((string) $event->command, 'planilhas:importar-leads'))
+            ->keyBy(fn ($event): string => str_contains((string) $event->command, '--somente-alteradas') ? 'frequente' : 'diaria');
 
-        $this->assertNotNull($event);
-        $this->assertSame('0 9 * * 1-5', $event->expression);
-        $this->assertSame('America/Sao_Paulo', $event->timezone);
+        $this->assertSame('0 9 * * 1-5', $events['diaria']->expression);
+        $this->assertSame('*/15 * * * *', $events['frequente']->expression);
+        $this->assertSame('America/Sao_Paulo', $events['frequente']->timezone);
+    }
+
+    public function test_the_frequent_run_skips_an_unchanged_spreadsheet_and_reads_it_again_when_it_changes(): void
+    {
+        $this->sheetRows = [$this->row()];
+
+        $this->artisan('planilhas:importar-leads --somente-alteradas')->assertSuccessful();
+        $this->assertSame(1, Lead::query()->count());
+        $this->assertSame(1, PlanilhaSincronizacao::query()->count());
+
+        // Nada mudou na planilha: não baixa nem registra nova sincronização.
+        $lead = Lead::query()->sole();
+        $lead->update(['responsavel' => 'Editada no sistema']);
+        $this->artisan('planilhas:importar-leads --somente-alteradas')->assertSuccessful();
+        $this->assertSame(1, PlanilhaSincronizacao::query()->count());
+        $this->assertSame('Editada no sistema', $lead->refresh()->responsavel);
+
+        // A planilha mudou: a rodada lê de novo.
+        $this->modifiedTime = '2026-12-09T10:20:00.000Z';
+        $this->sheetRows = [$this->row(), $this->row(['Nome do Aluno' => 'Outro Aluno', 'Nome Responsável' => 'Ana Lima', 'Celular 1 Responsável (Mãe)' => '11977776666'])];
+        $this->artisan('planilhas:importar-leads --somente-alteradas')->assertSuccessful();
+        $this->assertSame(2, PlanilhaSincronizacao::query()->count());
+        $this->assertSame(2, Lead::query()->count());
+
+        // A rodada completa (sem a opção) lê mesmo sem mudança.
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+        $this->assertSame(3, PlanilhaSincronizacao::query()->count());
+    }
+
+    public function test_a_unit_already_being_synced_is_not_read_twice(): void
+    {
+        $this->sheetRows = [$this->row()];
+        $lock = Cache::lock('planilha-sync:'.$this->unit->id, 60);
+        $this->assertTrue($lock->get());
+
+        $this->artisan('planilhas:importar-leads')->assertExitCode(ImportSchoolSpreadsheets::BUSY);
+        $this->assertSame(0, Lead::query()->count());
+
+        $lock->release();
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+        $this->assertSame(1, Lead::query()->count());
+    }
+
+    public function test_manager_syncs_a_unit_now_but_attendant_and_other_units_are_refused(): void
+    {
+        $gestor = User::factory()->create(['role' => User::ROLE_GESTOR]);
+        $gestor->unidades()->attach($this->unit->id);
+        $atendimento = User::factory()->create(['role' => User::ROLE_ATENDIMENTO]);
+        $atendimento->unidades()->attach($this->unit->id);
+        $this->sheetRows = [$this->row()];
+
+        $this->actingAs($atendimento)
+            ->post(route('planilha.sincronizar'), ['unidade_id' => $this->unit->id])
+            ->assertForbidden();
+
+        $this->actingAs($gestor)
+            ->post(route('planilha.sincronizar'), ['unidade_id' => $this->unit->id])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertSame(1, Lead::query()->count());
+
+        $outra = Unidade::query()->create(['nome' => 'Outra']);
+        $outra->forceFill(['planilha_google_id' => self::FILE_ID])->save();
+        $this->actingAs($gestor)
+            ->post(route('planilha.sincronizar'), ['unidade_id' => $outra->id])
+            ->assertNotFound();
     }
 
     public function test_master_saves_the_sheet_link_and_tests_it(): void
