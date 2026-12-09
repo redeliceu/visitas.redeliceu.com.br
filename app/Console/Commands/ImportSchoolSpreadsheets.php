@@ -83,7 +83,7 @@ class ImportSchoolSpreadsheets extends Command
             $lock = Cache::lock('planilha-sync:'.$unit->id, 900);
             if (! $lock->get()) {
                 $busy++;
-                $rows[] = [$unit->id, self::BUSY_SITUATION, 0, 0, 0, 0, 0, 0];
+                $rows[] = [$unit->id, self::BUSY_SITUATION, 0, 0, 0, 0, 0, 0, 0];
 
                 continue;
             }
@@ -95,7 +95,7 @@ class ImportSchoolSpreadsheets extends Command
             }
 
             if ($situation === self::SKIPPED) {
-                $rows[] = [$unit->id, $situation, 0, 0, 0, 0, 0, 0];
+                $rows[] = [$unit->id, $situation, 0, 0, 0, 0, 0, 0, 0];
 
                 continue;
             }
@@ -120,6 +120,7 @@ class ImportSchoolSpreadsheets extends Command
                 'criadas' => $result['created'],
                 'completadas' => $result['updated'],
                 'vendedores_criados' => $result['sellers_created'],
+                'atendentes_trocados' => $result['sellers_changed'],
                 'agendamentos_criados' => $result['appointments_created'],
                 'agendamentos_atualizados' => $result['appointments_updated'],
                 'visitas_criadas' => $result['visits_created'],
@@ -136,6 +137,7 @@ class ImportSchoolSpreadsheets extends Command
                 $counts['agendamentos_criados'] ?? 0,
                 $counts['agendamentos_atualizados'] ?? 0,
                 $counts['visitas_criadas'] ?? 0,
+                $counts['atendentes_trocados'] ?? 0,
                 $counts['linhas_com_erro'] ?? 0,
             ];
 
@@ -154,7 +156,7 @@ class ImportSchoolSpreadsheets extends Command
         }
 
         $this->table(
-            ['Unidade', 'Situação', $dryRun ? 'Seriam criadas' : 'Leads criadas', 'Leads completadas', 'Agendamentos novos', 'Agendamentos atualizados', 'Visitas', 'Linhas com erro'],
+            ['Unidade', 'Situação', $dryRun ? 'Seriam criadas' : 'Leads criadas', 'Leads completadas', 'Agendamentos novos', 'Agendamentos atualizados', 'Visitas', 'Atendentes trocados', 'Linhas com erro'],
             $rows,
         );
 
@@ -181,7 +183,7 @@ class ImportSchoolSpreadsheets extends Command
     /**
      * Third item: a message the sales team can act on when the whole unit failed.
      *
-     * @return array{0: string, 1: array{created: int, updated: int, sellers_created: int, appointments_created: int, appointments_updated: int, visits_created: int, visits_updated: int, imported_without_date: int, imported_without_contact: int, other_unit: int, failed_rows: list<string>, failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>, raw_value_warnings: list<string>, unmatched_series: array<string, int>}|null, 2: string|null}
+     * @return array{0: string, 1: array{created: int, updated: int, sellers_created: int, sellers_changed: int, appointments_created: int, appointments_updated: int, visits_created: int, visits_updated: int, imported_without_date: int, imported_without_contact: int, other_unit: int, failed_rows: list<string>, failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>, raw_value_warnings: list<string>, unmatched_series: array<string, int>}|null, 2: string|null}
      */
     private function importUnit(
         LegacyLeadImportService $importer,
