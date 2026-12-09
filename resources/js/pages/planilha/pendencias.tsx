@@ -1,3 +1,5 @@
+import { router } from '@inertiajs/react';
+import { useState } from 'react';
 import VisitLayout from '@/components/visitas/VisitLayout';
 import type { Auth } from '@/types/auth';
 
@@ -28,6 +30,7 @@ type Props = {
     units: Unit[];
     selectedUnitId: number | null;
     syncs: Sync[];
+    canSync: boolean;
 };
 
 const dateTime = new Intl.DateTimeFormat('pt-BR', {
@@ -40,7 +43,19 @@ export default function PlanilhaPendencias({
     units,
     selectedUnitId,
     syncs,
+    canSync,
 }: Props) {
+    const [syncing, setSyncing] = useState<number | null>(null);
+
+    function syncNow(unitId: number) {
+        setSyncing(unitId);
+        router.post(
+            '/planilha/sincronizar',
+            { unidade_id: unitId },
+            { preserveScroll: true, onFinish: () => setSyncing(null) },
+        );
+    }
+
     const total = syncs.reduce(
         (sum, sync) => sum + (sync.sincronizacao?.linhas.length ?? 0),
         0,
@@ -59,8 +74,10 @@ export default function PlanilhaPendencias({
                     <h1>Pendências da planilha</h1>
                     <div className="es-sub">
                         Linhas da Planilha Google que não entraram no sistema na
-                        última sincronização. Corrija na planilha antes da
-                        próxima (dias úteis, às 09:00).
+                        última sincronização. A planilha é lida a cada 15
+                        minutos quando muda (das 07:00 às 21:00) e sempre vale
+                        mais que o sistema. Corrija na planilha ou use
+                        Sincronizar agora.
                     </div>
                 </div>
                 <span className={`pp-total${total > 0 ? ' warn' : ''}`}>
@@ -91,6 +108,22 @@ export default function PlanilhaPendencias({
                             <span className="pp-meta">
                                 Ainda não sincronizada
                             </span>
+                        )}
+                        {canSync && (
+                            <button
+                                className="btn btn-secondary"
+                                disabled={syncing !== null}
+                                onClick={() => syncNow(unidade_id)}
+                                type="button"
+                            >
+                                <i
+                                    aria-hidden="true"
+                                    className={`fas fa-rotate${syncing === unidade_id ? ' fa-spin' : ''}`}
+                                />{' '}
+                                {syncing === unidade_id
+                                    ? 'Sincronizando…'
+                                    : 'Sincronizar agora'}
+                            </button>
                         )}
                     </div>
 

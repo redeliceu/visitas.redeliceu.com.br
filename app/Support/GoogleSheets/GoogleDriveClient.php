@@ -81,6 +81,26 @@ class GoogleDriveClient
     }
 
     /**
+     * Impressão digital da planilha (data de modificação, versão e checksum),
+     * sem baixar o arquivo: serve para pular a importação quando nada mudou.
+     *
+     * @throws GoogleDriveRequestFailed
+     */
+    public function fingerprint(string $fileId): string
+    {
+        $metadata = $this->send(fn (PendingRequest $request) => $request->get(self::DRIVE_URL.rawurlencode($fileId), [
+            'fields' => 'id,modifiedTime,version,md5Checksum',
+            'supportsAllDrives' => 'true',
+        ]))->json();
+
+        return sha1((string) json_encode([
+            $metadata['modifiedTime'] ?? null,
+            $metadata['version'] ?? null,
+            $metadata['md5Checksum'] ?? null,
+        ]));
+    }
+
+    /**
      * Saves the spreadsheet as .xlsx at $target and returns the file name.
      * Native Google Sheets are exported; uploaded Excel files are downloaded.
      *

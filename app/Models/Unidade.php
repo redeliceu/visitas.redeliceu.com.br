@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property ?string $sponte_erro
  * @property ?list<int> $planilha_ciclos
  * @property ?Carbon $planilha_importada_em
+ * @property ?string $planilha_versao
  * @property ?int $meta_semanal
  * @property ?int $meta_mensal
  * @property ?float $meta_conv_agendamento

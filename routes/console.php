@@ -22,6 +22,16 @@ Schedule::command('sellflux:collect-times')
 
 // D-042: weekdays at 09:00 (Brasília). Off until GOOGLE_SHEETS_IMPORT_ENABLED
 // is set, after a --dry-run check.
+// Também de 15 em 15 minutos, das 07:00 às 21:00, só nas planilhas que mudaram
+// (impressão digital do Drive). A planilha continua mandando (D-054); a rodada
+// das 09:00 abaixo segue completa, como rede de segurança.
+Schedule::command('planilhas:importar-leads --somente-alteradas')
+    ->everyFifteenMinutes()
+    ->between('07:00', '21:00')
+    ->timezone('America/Sao_Paulo')
+    ->withoutOverlapping(30)
+    ->when(fn (): bool => (bool) config('services.google_sheets.import_enabled'));
+
 Schedule::command('planilhas:importar-leads')
     ->weekdays()
     ->at('09:00')
