@@ -85,6 +85,7 @@ class LegacyLeadImportService
      *     created: int,
      *     updated: int,
      *     sellers_created: int,
+     *     sellers_changed: int,
      *     appointments_created: int,
      *     appointments_updated: int,
      *     visits_created: int,
@@ -121,6 +122,7 @@ class LegacyLeadImportService
      *     created: int,
      *     updated: int,
      *     sellers_created: int,
+     *     sellers_changed: int,
      *     appointments_created: int,
      *     appointments_updated: int,
      *     visits_created: int,
@@ -256,6 +258,7 @@ class LegacyLeadImportService
                 'created' => 0,
                 'updated' => 0,
                 'sellers_created' => 0,
+                'sellers_changed' => 0,
                 'appointments_created' => 0,
                 'appointments_updated' => 0,
                 'visits_created' => 0,
@@ -422,7 +425,11 @@ class LegacyLeadImportService
                         $lead->fill($fields);
                     }
 
-                    if ($row['seller_name'] !== '' && (! $fillOnly || $lead->vendedor_id === null)) {
+                    // O atendente da planilha manda (D-056), até a lead chegar à matrícula.
+                    // Célula vazia não tira o vendedor atual.
+                    $previousSeller = $lead->vendedor_id;
+                    $sellerLocked = ! $isNew && $previousSeller !== null && $this->reachedEnrollment($lead);
+                    if ($row['seller_name'] !== '' && ! $sellerLocked) {
                         $seller = $this->resolveSeller(
                             $row['seller_name'],
                             $unitId,
@@ -433,6 +440,11 @@ class LegacyLeadImportService
                     }
 
                     $lead->save();
+
+                    if (! $isNew && $previousSeller !== null && $lead->vendedor_id !== $previousSeller) {
+                        $this->passSeller($lead, $previousSeller);
+                        $result['sellers_changed']++;
+                    }
 
                     if ($isNew) {
                         $result['created']++;
@@ -1472,6 +1484,33 @@ class LegacyLeadImportService
         }
 
         return $sellers;
+    }
+
+    /** A lead já chegou à matrícula: matriculada no sistema, em visita ou marcada como Matriculado. */
+    private function reachedEnrollment(Lead $lead): bool
+    {
+        return $lead->status?->nome === 'Matriculado'
+            || $lead->matriculas()->exists()
+            || $lead->visitas()->where(fn ($visits) => $visits
+                ->whereIn('status', ManagerPanelService::ENROLLED_VISIT_STATUSES)
+                ->orWhereHas('matriculas'))->exists();
+    }
+
+    /**
+     * Agendamentos e visitas da lead que seguiam com o vendedor anterior (ou sem
+     * vendedor) acompanham a troca; visita já matriculada fica com quem vendeu.
+     */
+    private function passSeller(Lead $lead, int $from): void
+    {
+        $previous = fn ($query) => $query->where(fn ($inner) => $inner->whereNull('vendedor_id')->orWhere('vendedor_id', $from));
+
+        Agendamento::query()->where('lead_id', $lead->id)->where($previous)->update(['vendedor_id' => $lead->vendedor_id]);
+        Visita::query()
+            ->where('lead_id', $lead->id)
+            ->where($previous)
+            ->whereNotIn('status', ManagerPanelService::ENROLLED_VISIT_STATUSES)
+            ->whereDoesntHave('matriculas')
+            ->update(['vendedor_id' => $lead->vendedor_id]);
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Models\Agendamento;
 use App\Models\Lead;
 use App\Models\LeadHistory;
 use App\Models\LeadStatus;
+use App\Models\Matricula;
 use App\Models\PlanilhaSincronizacao;
 use App\Models\Serie;
 use App\Models\Unidade;
@@ -349,6 +350,53 @@ class ImportSchoolSpreadsheetsTest extends TestCase
             ->assertFailed();
 
         $this->assertDatabaseCount('leads', 0);
+    }
+
+    public function test_the_sheet_attendant_replaces_the_seller_until_the_lead_reaches_enrollment(): void
+    {
+        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        $this->import($this->row());
+        $lead = Lead::query()->sole();
+        $regina = Vendedor::query()->where('nome', 'Regina')->firstOrFail();
+        $this->assertSame($regina->id, $lead->vendedor_id);
+
+        // Repassada na planilha: lead, agendamento e visita acompanham.
+        $this->import($this->row(['Atendente' => 'Carla']));
+        $carla = Vendedor::query()->where('nome', 'Carla')->firstOrFail();
+        $this->assertSame($carla->id, $lead->refresh()->vendedor_id);
+        $this->assertSame($carla->id, Agendamento::query()->sole()->vendedor_id);
+        $this->assertSame($carla->id, Visita::query()->sole()->vendedor_id);
+
+        // Célula vazia não tira o vendedor.
+        $this->import($this->row(['Atendente' => '']));
+        $this->assertSame($carla->id, $lead->refresh()->vendedor_id);
+
+        // Matriculou: o atendente não muda mais.
+        $visit = Visita::query()->sole();
+        Matricula::query()->create([
+            'unidade_id' => $this->unit->id,
+            'lead_id' => $lead->id,
+            'visita_id' => $visit->id,
+            'data' => now(),
+            'status' => 'Ativa',
+        ]);
+        $this->import($this->row(['Atendente' => 'Regina']));
+        $this->assertSame($carla->id, $lead->refresh()->vendedor_id);
+        $this->assertSame($carla->id, Visita::query()->sole()->vendedor_id);
+        $this->assertSame(1, Vendedor::query()->where('nome', 'Regina')->count());
+    }
+
+    public function test_a_manual_agenda_seller_is_kept_when_the_lead_changes_attendant(): void
+    {
+        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        $this->import($this->row(['Data Visita' => '']));
+        $manual = Vendedor::query()->create(['unidade_id' => $this->unit->id, 'nome' => 'Dora', 'ativo' => true]);
+        Agendamento::query()->sole()->update(['vendedor_id' => $manual->id]);
+
+        $this->import($this->row(['Data Visita' => '', 'Atendente' => 'Carla']));
+
+        $this->assertSame($manual->id, Agendamento::query()->sole()->vendedor_id);
+        $this->assertSame('Carla', Vendedor::query()->findOrFail(Lead::query()->sole()->vendedor_id)->nome);
     }
 
     public function test_missing_credentials_stop_the_command(): void
