@@ -537,6 +537,160 @@ class DesafiosTest extends TestCase
                 ->where('audit.rows.0.registros.0.aluno', 'Aluno planilha'));
     }
 
+    public function test_considering_sellers_ranks_sellers_and_the_best_seller_of_each_unit_scores_for_it(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_MAIS_MATRICULAS);
+        $desafio->update(['por_vendedor' => true]);
+        $ana = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Ana']);
+        $caio = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Caio']);
+        $bia = Vendedor::query()->create(['unidade_id' => $this->sul->id, 'nome' => 'Bia']);
+
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+        foreach ([$ana, $ana, $ana, $caio, $caio] as $seller) {
+            $this->enroll($this->norte, null, $seller);
+        }
+        $this->enroll($this->sul, null, $bia);
+
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(['Ana · Unidade Norte' => 3, 'Caio · Unidade Norte' => 2, 'Bia · Unidade Sul' => 1], $this->values($placar));
+        // Só o melhor vendedor de cada unidade pontua por ela, pela posição entre as unidades.
+        $this->assertSame([3, 0, 2], array_column($placar['rows'], 'pontos'));
+    }
+
+    public function test_conversion_ranks_by_converted_volume_with_rate_as_tiebreak_and_freezes_the_base(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_CONVERSAO_VISITA_MATRICULA);
+        $desafio->update(['por_vendedor' => true]);
+        $ana = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Ana']);
+        $bia = Vendedor::query()->create(['unidade_id' => $this->sul->id, 'nome' => 'Bia']);
+        $caio = Vendedor::query()->create(['unidade_id' => $this->leste->id, 'nome' => 'Caio']);
+
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+        // Ana: 2 de 4 · Bia: 1 de 1 · Caio: 1 de 2 (mesmo volume que Bia, taxa menor).
+        foreach (['Matriculado', 'Matriculado', 'Aguardando', 'Aguardando'] as $status) {
+            $this->visit($this->norte, '2026-12-08', 'Planilha Google', null, $ana)->update(['status' => $status]);
+        }
+        $this->visit($this->sul, '2026-12-08', 'Manual', null, $bia)->update(['status' => 'Matriculado']);
+        $this->visit($this->leste, '2026-12-08', 'Manual', null, $caio)->update(['status' => 'Matriculado']);
+        $this->visit($this->leste, '2026-12-08', 'Manual', null, $caio);
+
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(['Ana · Unidade Norte' => 2, 'Bia · Unidade Sul' => 1, 'Caio · Unidade Leste' => 1], $this->values($placar));
+        $this->assertSame([4, 1, 2], array_column($placar['rows'], 'base'));
+        $this->assertSame([50.0, 100.0, 50.0], array_column($placar['rows'], 'taxa'));
+        $this->assertSame([3, 2, 1], array_column($placar['rows'], 'pontos'));
+
+        $this->travelTo(Carbon::parse('2026-12-13 00:00:00'));
+        $this->assertTrue(app(ChallengeScoreboard::class)->apurar($desafio));
+        $congelado = app(ChallengeScoreboard::class)->frozenRows($desafio->fresh());
+        $this->assertSame([4, 1, 2], array_column($congelado, 'base'));
+    }
+
+    public function test_lead_to_visit_conversion_counts_leads_that_became_visits_for_units_without_sellers(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_CONVERSAO_LEAD_VISITA);
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+
+        $comVisita = $this->lead($this->norte);
+        $this->lead($this->norte);
+        $this->lead($this->sul);
+        $this->visit($this->norte, '2026-12-08', 'Planilha Google', $comVisita);
+
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(['Unidade Norte' => 1, 'Unidade Leste' => 0, 'Unidade Sul' => 0], $this->values($placar));
+        $this->assertSame(2, $placar['rows'][0]['base']);
+        $this->assertSame(50.0, $placar['rows'][0]['taxa']);
+    }
+
+    public function test_lead_to_visit_conversion_by_seller_breaks_ties_by_rate(): void
+    {
+        $desafio = $this->challenge(Desafio::TIPO_CONVERSAO_LEAD_VISITA);
+        $desafio->update(['por_vendedor' => true]);
+        $ana = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Ana']);
+        $bia = Vendedor::query()->create(['unidade_id' => $this->sul->id, 'nome' => 'Bia']);
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+
+        $this->visit($this->norte, '2026-12-08', 'Manual', $this->lead($this->norte, $ana));
+        $this->lead($this->norte, $ana);
+        $this->lead($this->norte, $ana);
+        $this->visit($this->sul, '2026-12-08', 'Manual', $this->lead($this->sul, $bia));
+
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(['Bia · Unidade Sul', 'Ana · Unidade Norte'], array_column($placar['rows'], 'rotulo'));
+        $this->assertSame([100.0, 33.3], array_column($placar['rows'], 'taxa'));
+    }
+
+    public function test_individual_mission_with_sellers_only_highlights_the_standout_of_each_school(): void
+    {
+        $desafio = Desafio::query()->create([
+            'titulo' => 'Meta com destaque',
+            'tipo' => Desafio::TIPO_META_UNIDADE,
+            'inicio' => '2026-12-07 08:00:00',
+            'fim' => '2026-12-11 23:59:59',
+            'pontos' => 3,
+            'unidade_ids' => [$this->norte->id],
+            'metas' => [$this->norte->id => 2],
+            'metrica' => Desafio::METRICA_MATRICULAS,
+            'por_vendedor' => true,
+            'disputa' => Desafio::DISPUTA_CONVERSAO_VISITA_MATRICULA,
+        ]);
+        $ana = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Ana']);
+        $caio = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Caio']);
+        $this->travelTo(Carbon::parse('2026-12-08 09:00:00'));
+
+        $this->enroll($this->norte, null, $ana);
+        $this->enroll($this->norte, null, $caio);
+        $this->visit($this->norte, '2026-12-08', 'Manual', null, $caio);
+
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertCount(1, $placar['rows']);
+        $this->assertSame(2, $placar['rows'][0]['valor']);
+        $this->assertTrue($placar['rows'][0]['chegou']);
+        $this->assertSame(3, $placar['rows'][0]['pontos']);
+        // As visitas das matrículas contam como base: Ana 1 de 1; Caio 1 de 2.
+        $this->assertSame('Ana', $placar['rows'][0]['destaque']['nome']);
+        $this->assertSame(100.0, $placar['rows'][0]['destaque']['taxa']);
+    }
+
+    public function test_master_launches_missions_considering_sellers_and_conversion_types(): void
+    {
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        $payload = ['inicio' => '2026-12-07', 'fim' => '2026-12-11', 'pontos' => 3];
+
+        $this->actingAs($master)->post(route('desafios.store'), [
+            ...$payload,
+            'tipo' => Desafio::TIPO_CONVERSAO_LEAD_VISITA,
+            'por_vendedor' => true,
+        ])->assertRedirect();
+
+        $this->actingAs($master)->post(route('desafios.store'), [
+            ...$payload,
+            'tipo' => Desafio::TIPO_META_UNIDADE,
+            'metas' => [$this->norte->id => 3],
+            'por_vendedor' => true,
+            'disputa' => Desafio::DISPUTA_CONVERSAO_VISITA_MATRICULA,
+        ])->assertRedirect();
+
+        $this->actingAs($master)->post(route('desafios.store'), [
+            ...$payload,
+            'tipo' => Desafio::TIPO_MELHOR_VENDEDOR,
+        ])->assertSessionHasErrors('tipo');
+
+        $geral = Desafio::query()->where('tipo', Desafio::TIPO_CONVERSAO_LEAD_VISITA)->firstOrFail();
+        $this->assertTrue($geral->por_vendedor);
+        $this->assertNull($geral->disputa);
+        $this->assertStringContainsString('vendedores', $geral->titulo);
+
+        $individual = Desafio::query()->where('tipo', Desafio::TIPO_META_UNIDADE)->firstOrFail();
+        $this->assertTrue($individual->comDestaque());
+        $this->assertSame(Desafio::DISPUTA_CONVERSAO_VISITA_MATRICULA, $individual->disputaDestaque());
+    }
+
     private function challenge(string $tipo, ?int $alvo = null, int $pontos = 3): Desafio
     {
         return Desafio::query()->create([

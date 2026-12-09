@@ -111,9 +111,24 @@ type NewChallenge = {
     referencia: Periodo;
     metas: Record<string, string>;
     metrica: Metrica;
+    por_vendedor: boolean;
+    disputa: Disputa;
     retroativo: boolean;
 };
 type Metrica = 'matriculas' | 'visitas';
+type Disputa =
+    | 'matriculas'
+    | 'visitas'
+    | 'conv_visita_matricula'
+    | 'conv_lead_visita';
+
+/** O que o vendedor disputa quando a missão considera vendedores. */
+const disputas: Array<[Disputa, string]> = [
+    ['matriculas', 'Mais matrículas'],
+    ['visitas', 'Mais visitas'],
+    ['conv_visita_matricula', 'Conversão de visitas em matrícula'],
+    ['conv_lead_visita', 'Conversão de leads em visitas'],
+];
 
 /** O que a missão individual avalia; as metas cadastradas valem só para matrículas. */
 const metricas: Array<[Metrica, string, string]> = [
@@ -128,6 +143,10 @@ const tipoHints: Record<string, string> = {
     mais_visitas: 'Vence a unidade com mais visitas realizadas no período.',
     melhor_vendedor:
         'Ranking de vendedores por matrículas. Vale destaque, não pontua unidade.',
+    conversao_visita_matricula:
+        'Vence quem mais converte visitas em matrícula (visitas do período que viraram matrícula). A taxa aparece ao lado do volume.',
+    conversao_lead_visita:
+        'Vence quem mais converte leads em visitas (leads do período que viraram visita). A taxa aparece ao lado do volume.',
 };
 
 function isoDate(date: Date): string {
@@ -236,6 +255,8 @@ function NewChallengeModal({
         referencia: 'semana',
         metas: goalsFor('semana', goals),
         metrica: 'matriculas',
+        por_vendedor: false,
+        disputa: 'matriculas',
         retroativo: false,
     });
     const metricaNome =
@@ -298,6 +319,8 @@ function NewChallengeModal({
             ...periodDates('semana', goals, data.retroativo),
             metas: goalsFor('semana', goals),
             metrica: 'matriculas',
+            por_vendedor: false,
+            disputa: 'matriculas',
         }));
     }
 
@@ -307,6 +330,10 @@ function NewChallengeModal({
             ...data,
             metas: data.modo === 'individual' ? data.metas : undefined,
             metrica: data.modo === 'individual' ? data.metrica : undefined,
+            disputa:
+                data.modo === 'individual' && data.por_vendedor
+                    ? data.disputa
+                    : undefined,
         }));
         form.post('/desafios', { onSuccess: onClose });
     }
@@ -404,7 +431,9 @@ function NewChallengeModal({
                             >
                                 {Object.entries(tipos)
                                     .filter(
-                                        ([value]) => value !== 'meta_unidade',
+                                        ([value]) =>
+                                            value !== 'meta_unidade' &&
+                                            value !== 'melhor_vendedor',
                                     )
                                     .map(([value, label]) => (
                                         <option key={value} value={value}>
@@ -436,6 +465,41 @@ function NewChallengeModal({
                             {tipoHints[form.data.tipo]}
                         </small>
                     </>
+                )}
+                <label className="mm-check">
+                    <input
+                        checked={form.data.por_vendedor}
+                        onChange={(event) =>
+                            form.setData('por_vendedor', event.target.checked)
+                        }
+                        type="checkbox"
+                    />
+                    Considerar vendedores
+                </label>
+                {form.data.por_vendedor && (
+                    <small className="mm-hint">
+                        {individual
+                            ? 'A meta e os pontos de cada escola não mudam; a missão mostra o vendedor que mais se destaca em cada escola.'
+                            : 'Os vendedores disputam entre si e a unidade do vendedor campeão leva os pontos.'}
+                    </small>
+                )}
+                {individual && form.data.por_vendedor && (
+                    <select
+                        aria-label="O que o vendedor disputa"
+                        value={form.data.disputa}
+                        onChange={(event) =>
+                            form.setData(
+                                'disputa',
+                                event.target.value as Disputa,
+                            )
+                        }
+                    >
+                        {disputas.map(([value, label]) => (
+                            <option key={value} value={value}>
+                                {label}
+                            </option>
+                        ))}
+                    </select>
                 )}
                 {(form.errors.tipo ??
                     form.errors.alvo ??

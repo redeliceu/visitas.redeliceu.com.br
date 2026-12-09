@@ -5,12 +5,14 @@ namespace App\Support\Desafios;
 use App\Models\Desafio;
 use App\Models\DesafioResultado;
 use App\Models\Lead;
+use App\Models\LeadStatus;
 use App\Models\Matricula;
 use App\Models\MatriculaAudit;
 use App\Models\Unidade;
 use App\Models\Vendedor;
 use App\Models\Visita;
 use App\Support\LegacyLeadImportService;
+use App\Support\ManagerPanelService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,7 +25,10 @@ use Illuminate\Support\Facades\DB;
  * acumulado em contador.
  *
  * @phpstan-type Registro array{id: int, em: string, vendedor_id: int|null, fonte: string}
- * @phpstan-type Linha array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, valor: int, alcancado_em: CarbonImmutable|null, chegou: bool, posicao: int, pontos: int, progresso: int, registros: list<Registro>}
+ * @phpstan-type Fato array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string}
+ * @phpstan-type Participante array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, base: int|null, destaque: Destaque|null, registros: Collection<int, Fato>}
+ * @phpstan-type Destaque array{vendedor_id: int, nome: string, valor: int, base: int|null, taxa: float|null}
+ * @phpstan-type Linha array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, valor: int, base: int|null, taxa: float|null, destaque: Destaque|null, alcancado_em: CarbonImmutable|null, chegou: bool, posicao: int, pontos: int, progresso: int, registros: list<Registro>}
  * @phpstan-type Placar array{rows: list<Linha>, terminou_em: CarbonImmutable|null, descartes: array<string, int>, sem_vendedor: int}
  */
 class ChallengeScoreboard
@@ -59,31 +64,23 @@ class ChallengeScoreboard
             return $this->result($desafio, [], null, [], 0);
         }
 
-        [$records, $descartes] = $desafio->contaVisitas()
-            ? $this->visitRecords($desafio, $unitIds, $inicio, $fim, $now)
-            : $this->enrollmentRecords($unitIds, $inicio, $janelaFim);
+        [$records, $descartes, $base] = $this->recordsFor($desafio->disputa(), $desafio, $unitIds, $inicio, $fim, $now);
 
         $semVendedor = 0;
         if ($desafio->porVendedor()) {
             $semVendedor = $records->whereNull('vendedor_id')->count();
-            $sellerIds = $records->pluck('vendedor_id')->filter()->unique()->values();
-            $sellers = Vendedor::query()->with('unidade:id,nome')->findMany($sellerIds->all())->keyBy('id');
-            $participants = $sellerIds->map(fn (int $sellerId): array => [
-                'key' => 'v:'.$sellerId,
-                'unidade_id' => $sellers->get($sellerId)?->unidade_id,
-                'vendedor_id' => $sellerId,
-                'rotulo' => trim(($sellers->get($sellerId)->nome ?? 'Vendedor').' · '.($sellers->get($sellerId)?->unidade->nome ?? '')),
-                'meta' => null,
-                'registros' => $records->where('vendedor_id', $sellerId)->values(),
-            ]);
+            $participants = $this->sellerParticipants($records, $base);
         } else {
             $units = Unidade::query()->findMany($unitIds)->keyBy('id');
+            $destaques = $desafio->comDestaque() ? $this->destaques($desafio, $unitIds, $inicio, $fim, $now, $records, $base) : [];
             $participants = collect($unitIds)->map(fn (int $unitId): array => [
                 'key' => 'u:'.$unitId,
                 'unidade_id' => $unitId,
                 'vendedor_id' => null,
                 'rotulo' => $units->get($unitId)->nome ?? 'Unidade '.$unitId,
                 'meta' => $desafio->metaDe($unitId),
+                'base' => $base->isEmpty() ? null : $base->where('unidade_id', $unitId)->count(),
+                'destaque' => $destaques[$unitId] ?? null,
                 'registros' => $records->where('unidade_id', $unitId)->values(),
             ]);
         }
@@ -91,11 +88,17 @@ class ChallengeScoreboard
         $terminouEm = null;
         if ($desafio->isCorrida()) {
             $alvo = max(1, (int) $desafio->alvo);
-            $reachTimes = $participants
-                ->map(fn (array $p) => $p['registros']->count() >= $alvo ? $p['registros'][$alvo - 1]['em'] : null)
-                ->filter()
-                ->sort()
-                ->values();
+            $reach = $participants
+                ->map(fn (array $p): array => [
+                    'unidade_id' => $p['unidade_id'],
+                    'em' => $p['registros']->count() >= $alvo ? $p['registros'][$alvo - 1]['em'] : null,
+                ])
+                ->filter(fn (array $item): bool => $item['em'] !== null);
+            // Por vendedor, a unidade vale pelo primeiro vendedor dela a chegar.
+            if ($desafio->vendedorPontuaUnidade()) {
+                $reach = $reach->sortBy('em')->unique('unidade_id');
+            }
+            $reachTimes = $reach->pluck('em')->sort()->values();
             $vagas = min($this->scoringSlots($desafio), count($unitIds));
             // A corrida termina quando não há mais pontos a distribuir (R-41).
             if ($vagas > 0 && $reachTimes->count() >= $vagas) {
@@ -163,9 +166,11 @@ class ChallengeScoreboard
                     'rotulo' => $row['rotulo'],
                     'posicao' => $row['posicao'],
                     'valor' => $row['valor'],
+                    'base' => $row['base'],
                     'pontos' => $row['pontos'],
                     'alcancado_em' => $row['alcancado_em'],
                     'registros' => $row['registros'],
+                    'destaque' => $row['destaque'],
                 ]);
             }
 
@@ -194,6 +199,9 @@ class ChallengeScoreboard
             'rotulo' => $r->rotulo,
             'meta' => $desafio->metaDe($r->unidade_id),
             'valor' => $r->valor,
+            'base' => $r->base,
+            'taxa' => $this->rate($r->valor, $r->base),
+            'destaque' => $r->destaque,
             'alcancado_em' => $r->alcancado_em ? CarbonImmutable::instance($r->alcancado_em) : null,
             'chegou' => $this->reached($desafio, $r->valor, $desafio->metaDe($r->unidade_id)),
             'posicao' => $r->posicao,
@@ -213,7 +221,7 @@ class ChallengeScoreboard
      * blocos da arena fora de um desafio (ex.: "Tripulantes da semana").
      *
      * @param  list<int>  $unitIds
-     * @return Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string}>
+     * @return Collection<int, Fato>
      */
     public function enrollments(array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim): Collection
     {
@@ -222,7 +230,7 @@ class ChallengeScoreboard
 
     public function scoringSlots(Desafio $desafio): int
     {
-        if ($desafio->porVendedor()) {
+        if ($desafio->tipo === Desafio::TIPO_MELHOR_VENDEDOR) {
             return 1;
         }
 
@@ -233,7 +241,7 @@ class ChallengeScoreboard
      * Matrículas efetivadas no sistema (R-10 a R-14).
      *
      * @param  list<int>  $unitIds
-     * @return array{0: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string}>, 1: array<string, int>}
+     * @return array{0: Collection<int, Fato>, 1: array<string, int>}
      */
     private function enrollmentRecords(array $unitIds, CarbonImmutable $inicio, CarbonImmutable $janelaFim): array
     {
@@ -320,10 +328,177 @@ class ChallengeScoreboard
     }
 
     /**
+     * Registros da disputa e, nas conversões, a base de quem poderia converter.
+     *
+     * @param  list<int>  $unitIds
+     * @return array{0: Collection<int, Fato>, 1: array<string, int>, 2: Collection<int, Fato>}
+     */
+    private function recordsFor(string $disputa, Desafio $desafio, array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim, CarbonImmutable $now): array
+    {
+        $janelaFim = $now->lessThan($fim) ? $now : $fim;
+
+        if ($disputa === Desafio::DISPUTA_VISITAS) {
+            [$records, $descartes] = $this->visitRecords($desafio, $unitIds, $inicio, $fim, $now);
+
+            return [$records, $descartes, collect()];
+        }
+
+        if ($disputa === Desafio::DISPUTA_CONVERSAO_VISITA_MATRICULA || $disputa === Desafio::DISPUTA_CONVERSAO_LEAD_VISITA) {
+            return $this->conversionRecords($disputa, $unitIds, $inicio, $janelaFim);
+        }
+
+        [$records, $descartes] = $this->enrollmentRecords($unitIds, $inicio, $janelaFim);
+
+        return [$records, $descartes, collect()];
+    }
+
+    /**
+     * Conversões como no painel do gestor (D-055): por coorte do período, de
+     * quantos leads ou visitas do período avançaram. Conta também o que veio da planilha.
+     *
+     * @param  list<int>  $unitIds
+     * @return array{0: Collection<int, Fato>, 1: array<string, int>, 2: Collection<int, Fato>}
+     */
+    private function conversionRecords(string $disputa, array $unitIds, CarbonImmutable $inicio, CarbonImmutable $janelaFim): array
+    {
+        $de = $inicio->toDateString();
+        $ate = $janelaFim->toDateString();
+
+        if ($disputa === Desafio::DISPUTA_CONVERSAO_VISITA_MATRICULA) {
+            $enrolledStatus = LeadStatus::query()->where('nome', 'Matriculado')->value('id');
+            $all = Visita::query()
+                ->whereIn('unidade_id', $unitIds)
+                ->whereDate('data', '>=', $de)
+                ->whereDate('data', '<=', $ate)
+                ->with(['matriculaAtiva:id,visita_id', 'lead:id,vendedor_id,status_id'])
+                ->orderBy('data')
+                ->orderBy('id')
+                ->get(['id', 'unidade_id', 'lead_id', 'vendedor_id', 'status', 'data']);
+
+            $enrolled = fn (Visita $visit): bool => in_array($visit->status, ManagerPanelService::ENROLLED_VISIT_STATUSES, true)
+                || $visit->matriculaAtiva !== null
+                || ($enrolledStatus !== null && (int) $visit->lead?->status_id === (int) $enrolledStatus);
+            $record = function (Visita $visit): array {
+                return $this->fato($visit->id, $visit->data, (int) $visit->unidade_id, $visit->vendedor_id ?? $visit->lead?->vendedor_id, self::FONTE_SISTEMA);
+            };
+
+            return [$all->filter($enrolled)->map($record)->values(), [], $all->map($record)->values()];
+        }
+
+        $all = Lead::query()
+            ->whereIn('unidade_id', $unitIds)
+            ->whereDate('data', '>=', $de)
+            ->whereDate('data', '<=', $ate)
+            ->orderBy('data')
+            ->orderBy('id')
+            ->get(['id', 'unidade_id', 'vendedor_id', 'data']);
+        $withVisit = Visita::query()->whereIn('lead_id', $all->modelKeys())->pluck('lead_id')->flip();
+        $record = fn (Lead $lead): array => $this->fato($lead->id, $lead->data, (int) $lead->unidade_id, $lead->vendedor_id, self::FONTE_PLANILHA);
+
+        return [$all->filter(fn (Lead $lead): bool => $withVisit->has($lead->id))->map($record)->values(), [], $all->map($record)->values()];
+    }
+
+    /**
+     * Um participante por vendedor que tem conversão ou base na disputa.
+     *
+     * @param  Collection<int, Fato>  $records
+     * @param  Collection<int, Fato>  $base
+     * @return Collection<int, Participante>
+     */
+    private function sellerParticipants(Collection $records, Collection $base): Collection
+    {
+        $sellerIds = $records->pluck('vendedor_id')->merge($base->pluck('vendedor_id'))->filter()->unique()->values();
+        $sellers = Vendedor::query()->with('unidade:id,nome')->findMany($sellerIds->all())->keyBy('id');
+
+        return $sellerIds->map(fn (int $sellerId): array => $this->participant(
+            $sellerId,
+            $sellers->get($sellerId),
+            $records->where('vendedor_id', $sellerId)->values(),
+            $base,
+        ));
+    }
+
+    /**
+     * Vendedor que mais se destaca em cada escola numa missão individual (D-055).
+     * Ordem: mais conversões (ou registros), depois maior taxa, depois nome.
+     *
+     * @param  list<int>  $unitIds
+     * @param  Collection<int, Fato>  $mainRecords
+     * @param  Collection<int, Fato>  $mainBase
+     * @return array<int, Destaque>
+     */
+    private function destaques(Desafio $desafio, array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim, CarbonImmutable $now, Collection $mainRecords, Collection $mainBase): array
+    {
+        $disputa = $desafio->disputaDestaque();
+        [$records, , $base] = $disputa === $desafio->disputa()
+            ? [$mainRecords, [], $mainBase]
+            : $this->recordsFor($disputa, $desafio, $unitIds, $inicio, $fim, $now);
+
+        $result = [];
+        $best = $this->sellerParticipants($records, $base)
+            ->filter(fn (array $p): bool => $p['unidade_id'] !== null)
+            ->map(fn (array $p): array => [
+                'unidade_id' => (int) $p['unidade_id'],
+                'vendedor_id' => (int) $p['vendedor_id'],
+                'nome' => trim(explode(' · ', (string) $p['rotulo'])[0]),
+                'valor' => $p['registros']->count(),
+                'base' => $p['base'],
+                'taxa' => $this->rate($p['registros']->count(), $p['base']),
+            ])
+            ->filter(fn (array $p): bool => $p['valor'] > 0)
+            ->sort(fn (array $a, array $b): int => [$b['valor'], $b['taxa'] ?? 0, $a['nome']] <=> [$a['valor'], $a['taxa'] ?? 0, $b['nome']]);
+
+        foreach ($best as $item) {
+            $unitId = $item['unidade_id'];
+            if (! isset($result[$unitId])) {
+                $result[$unitId] = ['vendedor_id' => $item['vendedor_id'], 'nome' => $item['nome'], 'valor' => $item['valor'], 'base' => $item['base'], 'taxa' => $item['taxa']];
+            }
+        }
+
+        return $result;
+    }
+
+    /** @return Fato */
+    private function fato(int $id, CarbonInterface|string|null $quando, int $unitId, int|string|null $sellerId, string $fonte): array
+    {
+        return [
+            'id' => $id,
+            'em' => CarbonImmutable::parse($quando)->toIso8601String(),
+            'unidade_id' => $unitId,
+            'vendedor_id' => $sellerId !== null ? (int) $sellerId : null,
+            'fonte' => $fonte,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, Fato>  $records
+     * @param  Collection<int, Fato>  $base
+     * @return Participante
+     */
+    private function participant(int $sellerId, ?Vendedor $seller, Collection $records, Collection $base): array
+    {
+        return [
+            'key' => 'v:'.$sellerId,
+            'unidade_id' => $seller?->unidade_id,
+            'vendedor_id' => $sellerId,
+            'rotulo' => trim(($seller->nome ?? 'Vendedor').' · '.($seller?->unidade->nome ?? '')),
+            'meta' => null,
+            'base' => $base->isEmpty() ? null : $base->where('vendedor_id', $sellerId)->count(),
+            'destaque' => null,
+            'registros' => $records,
+        ];
+    }
+
+    private function rate(int $valor, ?int $base): ?float
+    {
+        return $base !== null && $base > 0 ? round($valor * 100 / $base, 1) : null;
+    }
+
+    /**
      * Visitas lançadas no sistema (R-20 a R-23).
      *
      * @param  list<int>  $unitIds
-     * @return array{0: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string}>, 1: array<string, int>}
+     * @return array{0: Collection<int, Fato>, 1: array<string, int>}
      */
     private function visitRecords(Desafio $desafio, array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim, CarbonImmutable $now): array
     {
@@ -366,7 +541,7 @@ class ChallengeScoreboard
     }
 
     /**
-     * @param  array<int, array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, registros: Collection<int, array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string}>}>  $participants
+     * @param  array<int, Participante>  $participants
      * @param  array<string, int>  $descartes
      * @return array{
      *     rows: list<Linha>,
@@ -391,6 +566,9 @@ class ChallengeScoreboard
                 'rotulo' => $p['rotulo'],
                 'meta' => $p['meta'],
                 'valor' => $valor,
+                'base' => $p['base'],
+                'taxa' => $this->rate($valor, $p['base']),
+                'destaque' => $p['destaque'],
                 'alcancado_em' => $marco ? CarbonImmutable::parse($marco) : null,
                 'chegou' => $chegou,
                 'registros' => array_values($registros->map(fn (array $r): array => [
@@ -416,6 +594,13 @@ class ChallengeScoreboard
             if (! $a['chegou'] && $a['valor'] !== $b['valor']) {
                 return $b['valor'] <=> $a['valor'];
             }
+            // Conversão: com o mesmo volume, vale a maior taxa (menor base).
+            if ($a['base'] !== null && $b['base'] !== null && $a['valor'] === $b['valor']) {
+                $byRate = ($b['valor'] * $a['base']) <=> ($a['valor'] * $b['base']);
+                if ($byRate !== 0) {
+                    return $byRate;
+                }
+            }
             $ta = $a['alcancado_em']?->getTimestamp() ?? PHP_INT_MAX;
             $tb = $b['alcancado_em']?->getTimestamp() ?? PHP_INT_MAX;
 
@@ -429,7 +614,7 @@ class ChallengeScoreboard
         $final = [];
 
         foreach ($sorted as $index => $row) {
-            $assinatura = [$row['chegou'], $row['valor'], $row['meta'], $row['alcancado_em']?->getTimestamp()];
+            $assinatura = [$row['chegou'], $row['valor'], $row['base'], $row['meta'], $row['alcancado_em']?->getTimestamp()];
             if ($assinatura !== $anterior) {
                 $posicao = $index + 1;
                 $anterior = $assinatura;
@@ -443,12 +628,49 @@ class ChallengeScoreboard
             $final[] = $row;
         }
 
+        if ($desafio->vendedorPontuaUnidade()) {
+            $final = $this->unitPointsByBestSeller($desafio, $final);
+        }
+
         return [
             'rows' => $final,
             'terminou_em' => $terminouEm,
             'descartes' => $descartes,
             'sem_vendedor' => $semVendedor,
         ];
+    }
+
+    /**
+     * Missão geral por vendedor: cada unidade entra com o melhor vendedor dela,
+     * e a unidade dele leva os pontos da posição (D-055).
+     *
+     * @param  list<Linha>  $rows  já ordenadas
+     * @return list<Linha>
+     */
+    private function unitPointsByBestSeller(Desafio $desafio, array $rows): array
+    {
+        $tabela = Desafio::TABELA_PONTOS[$desafio->pontos] ?? [$desafio->pontos, 0, 0];
+        $seen = [];
+        $position = 0;
+        $previous = null;
+
+        foreach ($rows as $index => $row) {
+            $unitId = (int) $row['unidade_id'];
+            if (isset($seen[$unitId])) {
+                continue;
+            }
+            $seen[$unitId] = true;
+
+            $signature = [$row['valor'], $row['taxa']];
+            if ($signature !== $previous) {
+                $position = count($seen);
+                $previous = $signature;
+            }
+            $eligible = $desafio->isCorrida() ? $row['chegou'] : $row['valor'] > 0;
+            $rows[$index]['pontos'] = $eligible ? ($tabela[$position - 1] ?? 0) : 0;
+        }
+
+        return $rows;
     }
 
     private function reached(Desafio $desafio, int $valor, ?int $meta): bool
