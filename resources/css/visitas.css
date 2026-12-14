@@ -6022,6 +6022,15 @@
     line-height: 1.15;
 }
 
+/* Conferência com a planilha: menor, para o número do Sponte mandar. */
+.rm-highlight .rm-sheet {
+    margin-left: 8px;
+    color: #6a7a8d;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
 .rm-highlight dd.rm-note {
     color: #4a627c;
     font-size: 0.78rem;

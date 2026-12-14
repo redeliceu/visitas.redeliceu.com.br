@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property ?list<int> $planilha_ciclos
  * @property ?Carbon $planilha_importada_em
  * @property ?string $planilha_versao
+ * @property ?list<string|null> $planilha_matriculas
  * @property ?int $meta_semanal
  * @property ?int $meta_mensal
  * @property ?float $meta_conv_agendamento
@@ -45,6 +46,7 @@ class Unidade extends Model
      */
     protected $hidden = [
         'sellflux_token',
+        'planilha_matriculas',
     ];
 
     protected function casts(): array
@@ -61,7 +63,31 @@ class Unidade extends Model
             'planilha_importada_em' => 'datetime',
             'sponte_sincronizada_em' => 'datetime',
             'planilha_ciclos' => 'array',
+            'planilha_matriculas' => 'array',
         ];
+    }
+
+    /**
+     * Matrículas do período segundo a planilha de cada unidade. Unidade ainda
+     * sem leitura fica de fora. Matrícula sem data só entra no acumulado.
+     *
+     * @param  array<int, int|string>  $unitIds
+     * @return array<int, int>
+     */
+    public static function enrollmentsOnSheet(array $unitIds, ?string $start, string $end): array
+    {
+        return self::query()
+            ->whereIn('id', $unitIds)
+            ->whereNotNull('planilha_google_id')
+            ->whereNotNull('planilha_matriculas')
+            ->get(['id', 'planilha_matriculas'])
+            ->mapWithKeys(fn (self $unit): array => [$unit->id => count(array_filter(
+                $unit->planilha_matriculas ?? [],
+                fn (?string $date): bool => $date === null
+                    ? $start === null
+                    : ($start === null || $date >= $start) && $date <= $end,
+            ))])
+            ->all();
     }
 
     /**
