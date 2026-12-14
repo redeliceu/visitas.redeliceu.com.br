@@ -44,6 +44,7 @@ type Props = {
     selectedUnitId: number | null;
     metrics: Metrics;
     unitRows: UnitRow[];
+    sheetEnrollments: Record<number, number>;
     campaigns: Campaign[];
 };
 
@@ -333,12 +334,14 @@ function UnitCard({
     campaign,
     period,
     showNumbers,
+    sheetEnrollments,
 }: {
     unit: Unit;
     row: UnitRow | undefined;
     campaign: Campaign | undefined;
     period: string;
     showNumbers: boolean;
+    sheetEnrollments: number | undefined;
 }) {
     const progress = !campaign
         ? 0
@@ -372,6 +375,7 @@ function UnitCard({
             {row && row.rematriculas !== null && (
                 <EnrollmentHighlight
                     matriculas={row.sales}
+                    planilha={sheetEnrollments}
                     rematriculas={row.rematriculas}
                 />
             )}
@@ -426,6 +430,7 @@ export default function Home({
     selectedUnitId,
     metrics,
     unitRows,
+    sheetEnrollments,
     campaigns,
 }: Props) {
     const user = auth.user;
@@ -498,6 +503,7 @@ export default function Home({
                             row={unitRows.find(
                                 (item) => item.unit_id === unit.id,
                             )}
+                            sheetEnrollments={sheetEnrollments[unit.id]}
                             showNumbers={showNumbers}
                             unit={unit}
                         />

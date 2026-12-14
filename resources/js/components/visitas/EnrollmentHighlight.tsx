@@ -7,6 +7,8 @@ type Props = {
     title?: string;
     caption?: string;
     notes?: { matriculas: string; rematriculas: string };
+    /** Matrículas novas pela planilha do colégio, só para conferir com o Sponte. */
+    planilha?: number;
 };
 
 /** Matrículas novas e rematrículas do Sponte, lado a lado e com o mesmo peso (D-053). */
@@ -16,6 +18,7 @@ export default function EnrollmentHighlight({
     title,
     caption,
     notes,
+    planilha,
 }: Props) {
     const total = matriculas + rematriculas;
     const items = [
@@ -25,6 +28,7 @@ export default function EnrollmentHighlight({
             icon: 'fa-user-plus',
             value: matriculas,
             note: notes?.matriculas,
+            sheet: planilha,
         },
         {
             key: 'renewal',
@@ -59,7 +63,14 @@ export default function EnrollmentHighlight({
                             />
                             {item.label}
                         </dt>
-                        <dd>{number(item.value)}</dd>
+                        <dd>
+                            {number(item.value)}
+                            {item.sheet !== undefined && (
+                                <small className="rm-sheet">
+                                    Planilha {number(item.sheet)}
+                                </small>
+                            )}
+                        </dd>
                         {item.note && <dd className="rm-note">{item.note}</dd>}
                     </div>
                 ))}

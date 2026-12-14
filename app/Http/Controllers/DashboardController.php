@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Campanha;
+use App\Models\Unidade;
 use App\Models\User;
 use App\Support\CommercialReportService;
 use App\Support\GoalProgress;
@@ -124,6 +125,7 @@ class DashboardController extends Controller
             'filters' => ['inicio' => $start, 'fim' => $end],
             'metrics' => $report['all'],
             'unitRows' => $report['byUnit'],
+            'sheetEnrollments' => Unidade::enrollmentsOnSheet($units->modelKeys(), $start, $end ?? $today),
             'campaigns' => $campaigns,
         ]);
     }

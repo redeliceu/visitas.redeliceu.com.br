@@ -96,7 +96,8 @@ class LegacyLeadImportService
      *     failed_rows: list<string>,
      *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>,
      *     raw_value_warnings: list<string>,
-     *     unmatched_series: array<string, int>
+     *     unmatched_series: array<string, int>,
+     *     sheet_enrollments: list<string|null>
      * }
      */
     public function import(UploadedFile $file, int $unitId, ?int $userId = null): array
@@ -133,7 +134,8 @@ class LegacyLeadImportService
      *     failed_rows: list<string>,
      *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>,
      *     raw_value_warnings: list<string>,
-     *     unmatched_series: array<string, int>
+     *     unmatched_series: array<string, int>,
+     *     sheet_enrollments: list<string|null>
      * }
      */
     public function importFile(
@@ -223,7 +225,10 @@ class LegacyLeadImportService
             }
         }
 
+        $sheetEnrollments = $this->sheetEnrollments($rows, $unitId, $catalogs, $fillOnly);
+
         $run = function () use (
+            $sheetEnrollments,
             $rows,
             $unitId,
             $userId,
@@ -270,6 +275,7 @@ class LegacyLeadImportService
                 'failed_details' => $failedDetails,
                 'raw_value_warnings' => $rawValueWarnings,
                 'unmatched_series' => $unmatchedSeries,
+                'sheet_enrollments' => $sheetEnrollments,
             ];
 
             // Colégios que dividem a planilha só importam os próprios ciclos (D-052).
@@ -512,6 +518,52 @@ class LegacyLeadImportService
         }
 
         return $result;
+    }
+
+    /**
+     * Matrículas como a planilha mostra: uma por aluno com STATUS "Matriculado",
+     * inclusive as linhas que a importação barra. Serve para comparar com o
+     * Sponte, então não depende do que já existe no sistema.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @param  array{statuses: array<string, int>}  $catalogs
+     * @return list<string|null> a data de cada matrícula (sem "Data Matricula", a do contato)
+     */
+    private function sheetEnrollments(array $rows, int $unitId, array $catalogs, bool $fillOnly): array
+    {
+        $enrolled = $catalogs['statuses'][$this->normalizeLabel('Matriculado')] ?? null;
+
+        if ($enrolled === null) {
+            return [];
+        }
+
+        // Colégios que dividem a planilha contam só os próprios ciclos (D-052).
+        $unitCycles = $fillOnly ? SheetCycles::of(Unidade::query()->findOrFail($unitId)) : [];
+        $cycles = new SheetCycles;
+        $students = [];
+
+        foreach ($rows as $row) {
+            if (($row['fields']['status_id'] ?? null) !== $enrolled) {
+                continue;
+            }
+
+            if ($unitCycles !== []) {
+                $cycleId = $row['fields']['ciclo_id'] ?? $cycles->fromSeries($row['serie_name']);
+
+                if (! in_array($cycleId, $unitCycles, true)) {
+                    continue;
+                }
+            }
+
+            $contact = $row['phones'][0] ?? $row['email_key'];
+            $key = $row['student_key'] === '' && $contact === ''
+                ? 'linha'.$row['row_number']
+                : $row['student_key'].'|'.$contact;
+            $date = $row['fields']['data_matricula'] ?? $row['data'];
+            $students[$key] ??= $date?->toDateString();
+        }
+
+        return array_values($students);
     }
 
     /**

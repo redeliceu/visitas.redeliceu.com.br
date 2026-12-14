@@ -748,6 +748,26 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         config(['services.google_sheets.credentials' => $path]);
     }
 
+    public function test_enrollments_marked_on_the_sheet_are_counted_once_per_student(): void
+    {
+        LeadStatus::query()->create(['nome' => 'Matriculado']);
+        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        $enrolled = ['STATUS' => 'Matriculado', 'Data Matricula' => '2024-02-10'];
+        $this->sheetRows = [
+            $this->row($enrolled),
+            $this->row($enrolled),
+            // Sem contato a lead não é importada, mas a matrícula está na planilha.
+            $this->row([...$enrolled, 'Nome do Aluno' => 'Ana', 'Celular 1 Responsável (Mãe)' => '', 'Data Matricula' => '2024-03-05']),
+            $this->row(['Nome do Aluno' => 'Caio']),
+        ];
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $unit = $this->unit->id;
+        $this->assertSame([$unit => 2], Unidade::enrollmentsOnSheet([$unit], null, '2024-12-31'));
+        $this->assertSame([$unit => 1], Unidade::enrollmentsOnSheet([$unit], '2024-03-01', '2024-12-31'));
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>
