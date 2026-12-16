@@ -46,7 +46,7 @@ class ManagerPanelService
      * @param  EloquentCollection<int, Unidade>  $units  unidades que o usuário acessa
      * @return array<string, mixed>
      */
-    public function build(User $user, EloquentCollection $units, ?int $unitId, string $view, CarbonImmutable $reference): array
+    public function build(User $user, EloquentCollection $units, ?int $unitId, string $view, CarbonImmutable $reference, ?string $from = null, ?string $to = null): array
     {
         $today = CarbonImmutable::today();
         $visible = $unitId ? $units->where('id', $unitId)->values() : $units;
@@ -79,9 +79,9 @@ class ManagerPanelService
                 'semana' => $this->shortGoal($shortGoals->get($unit->id)?->meta_semanal, $this->volumes($user, $unit->id, $weekStart->toDateString(), $today->toDateString())['sales']),
                 'mes' => $this->shortGoal($shortGoals->get($unit->id)?->meta_mensal, $this->volumes($user, $unit->id, $monthStart->toDateString(), $today->toDateString())['sales']),
             ])->all()),
-            // Visão geral das unidades: acumulado histórico, sem o filtro de período.
-            'overall' => $this->volumes($user, $unitId, '2000-01-01', $today->toDateString()),
-            'leadSources' => $this->leadSources($unitIds, $today),
+            // Visão geral das unidades: filtro próprio; sem ele, o acumulado histórico.
+            'overall' => $this->volumes($user, $unitId, $from ?? '2000-01-01', $to ?? $today->toDateString()),
+            'leadSources' => $this->leadSources($unitIds, $from ?? '2000-01-01', $to ?? $today->toDateString()),
             ...$this->conversionGoals($unitIds),
             'totals' => [
                 'current' => $this->volumes($user, $unitId, $period['inicio'], $period['ate']),
@@ -213,12 +213,9 @@ class ManagerPanelService
      * @param  list<int>  $unitIds
      * @return array{origens: list<array{origem: string, total: int}>, sem_data: int}
      */
-    private function leadSources(array $unitIds, CarbonImmutable $today): array
+    private function leadSources(array $unitIds, string $start, string $end): array
     {
-        $origins = Lead::query()
-            ->whereIn('unidade_id', $unitIds)
-            ->whereDate('data', '>=', '2000-01-01')
-            ->whereDate('data', '<=', $today->toDateString())
+        $origins = $this->inPeriod(Lead::query(), $unitIds, $start, $end)
             ->toBase()
             ->selectRaw('origem, COUNT(*) as total')
             ->groupBy('origem')

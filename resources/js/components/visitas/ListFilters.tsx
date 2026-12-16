@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PeriodMenu } from '@/components/visitas/PeriodFilter';
 
 export type FilterableRecord = {
     id: number;
@@ -28,15 +29,6 @@ type Filters = {
     seller: string;
     status: string;
 };
-
-function localToday(): string {
-    const date = new Date();
-    const offset = date.getTimezoneOffset();
-
-    return new Date(date.getTime() - offset * 60_000)
-        .toISOString()
-        .slice(0, 10);
-}
 
 export default function ListFilters<T extends FilterableRecord>({
     page,
@@ -95,12 +87,6 @@ export default function ListFilters<T extends FilterableRecord>({
         setCurrentPage(1);
     }
 
-    function filterToday() {
-        const date = localToday();
-        setFilters((current) => ({ ...current, start: date, end: date }));
-        setCurrentPage(1);
-    }
-
     const totals = filteredRows.reduce<Record<string, number>>(
         (summary, row) => {
             const status =
@@ -138,26 +124,24 @@ export default function ListFilters<T extends FilterableRecord>({
                     />
                 </label>
                 <div className="es-filter-grid">
-                    <label>
-                        Data inicial
-                        <input
-                            onChange={(event) =>
-                                setFilter('start', event.target.value)
-                            }
-                            type="date"
-                            value={filters.start}
+                    <div className="es-filter-period">
+                        <span>Período</span>
+                        <PeriodMenu
+                            emptyLabel="Todas as datas"
+                            filters={{
+                                inicio: filters.start || null,
+                                fim: filters.end || null,
+                            }}
+                            onApply={({ inicio, fim }) => {
+                                setFilters((current) => ({
+                                    ...current,
+                                    start: inicio ?? '',
+                                    end: fim ?? '',
+                                }));
+                                setCurrentPage(1);
+                            }}
                         />
-                    </label>
-                    <label>
-                        Data final
-                        <input
-                            onChange={(event) =>
-                                setFilter('end', event.target.value)
-                            }
-                            type="date"
-                            value={filters.end}
-                        />
-                    </label>
+                    </div>
                     <label>
                         Vendedor
                         <select
@@ -190,14 +174,6 @@ export default function ListFilters<T extends FilterableRecord>({
                             ))}
                         </select>
                     </label>
-                    <button
-                        className="btn btn-primary es-today"
-                        onClick={filterToday}
-                        type="button"
-                    >
-                        <i className="fas fa-calendar-day" aria-hidden="true" />{' '}
-                        Hoje
-                    </button>
                     <button
                         className="btn btn-secondary es-clear"
                         onClick={clearFilters}

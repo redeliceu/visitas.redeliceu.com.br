@@ -1,7 +1,7 @@
-import { router, usePage } from '@inertiajs/react';
-import type { FormEvent } from 'react';
-import { useState } from 'react';
+import { router } from '@inertiajs/react';
 import EnrollmentHighlight from '@/components/visitas/EnrollmentHighlight';
+import PeriodFilter, { periodLabel } from '@/components/visitas/PeriodFilter';
+import type { Filters } from '@/components/visitas/PeriodFilter';
 import VisitLayout from '@/components/visitas/VisitLayout';
 import type { Auth } from '@/types/auth';
 
@@ -36,7 +36,6 @@ type Campaign = {
     pace_fim: string | null;
 };
 type UnitRow = Metrics & { unit_id: number };
-type Filters = { inicio: string | null; fim: string | null };
 type Props = {
     filters: Filters;
     auth: Auth;
@@ -54,144 +53,7 @@ const roleLabels = {
     atendimento: 'Atendimento / Vendedor',
 };
 
-const isoDate = (date: Date) =>
-    [
-        date.getFullYear(),
-        String(date.getMonth() + 1).padStart(2, '0'),
-        String(date.getDate()).padStart(2, '0'),
-    ].join('-');
-
 const brDate = (value: string) => value.split('-').reverse().join('/');
-
-/** Atalhos de período; "Tudo" limpa o filtro. */
-function presets(): Array<{ label: string; filters: Filters }> {
-    const now = new Date();
-    const day = (offset: number) =>
-        new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
-    const today = isoDate(now);
-    // Semana começando na segunda.
-    const monday = isoDate(day(-((now.getDay() + 6) % 7)));
-
-    return [
-        { label: 'Tudo', filters: { inicio: null, fim: null } },
-        { label: 'Hoje', filters: { inicio: today, fim: today } },
-        { label: 'Esta semana', filters: { inicio: monday, fim: today } },
-        {
-            label: 'Este mês',
-            filters: {
-                inicio: isoDate(new Date(now.getFullYear(), now.getMonth(), 1)),
-                fim: today,
-            },
-        },
-        {
-            label: 'Mês passado',
-            filters: {
-                inicio: isoDate(
-                    new Date(now.getFullYear(), now.getMonth() - 1, 1),
-                ),
-                fim: isoDate(new Date(now.getFullYear(), now.getMonth(), 0)),
-            },
-        },
-    ];
-}
-
-function periodLabel({ inicio, fim }: Filters): string {
-    if (inicio && fim) {
-        return inicio === fim
-            ? `Dia ${brDate(inicio)}`
-            : `De ${brDate(inicio)} a ${brDate(fim)}`;
-    }
-    if (inicio) {
-        return `A partir de ${brDate(inicio)}`;
-    }
-    if (fim) {
-        return `Até ${brDate(fim)}`;
-    }
-
-    return 'Acumulado histórico';
-}
-
-function PeriodFilter({
-    filters,
-    selectedUnitId,
-}: {
-    filters: Filters;
-    selectedUnitId: number | null;
-}) {
-    const [start, setStart] = useState(filters.inicio ?? '');
-    const [end, setEnd] = useState(filters.fim ?? '');
-    const { errors } = usePage().props;
-
-    function apply({ inicio, fim }: Filters) {
-        setStart(inicio ?? '');
-        setEnd(fim ?? '');
-        router.get(
-            '/',
-            {
-                ...(selectedUnitId ? { unidade_id: selectedUnitId } : {}),
-                ...(inicio ? { inicio } : {}),
-                ...(fim ? { fim } : {}),
-            },
-            { preserveScroll: true, preserveState: true, replace: true },
-        );
-    }
-
-    function submit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        apply({ inicio: start || null, fim: end || null });
-    }
-
-    return (
-        <div className="db-filter">
-            <div
-                aria-label="Atalhos de período"
-                className="db-segments"
-                role="group"
-            >
-                {presets().map((preset) => {
-                    const active =
-                        preset.filters.inicio === filters.inicio &&
-                        preset.filters.fim === filters.fim;
-
-                    return (
-                        <button
-                            aria-pressed={active}
-                            className={active ? 'active' : undefined}
-                            key={preset.label}
-                            onClick={() => apply(preset.filters)}
-                            type="button"
-                        >
-                            {preset.label}
-                        </button>
-                    );
-                })}
-            </div>
-            <form className="db-range" onSubmit={submit}>
-                <i aria-hidden="true" className="far fa-calendar" />
-                <input
-                    aria-label="Data inicial"
-                    onChange={(event) => setStart(event.target.value)}
-                    type="date"
-                    value={start}
-                />
-                <span aria-hidden="true">até</span>
-                <input
-                    aria-label="Data final"
-                    min={start || undefined}
-                    onChange={(event) => setEnd(event.target.value)}
-                    type="date"
-                    value={end}
-                />
-                <button type="submit">Aplicar</button>
-            </form>
-            {errors?.fim && (
-                <span className="field-error" role="alert">
-                    {errors.fim}
-                </span>
-            )}
-        </div>
-    );
-}
 
 const decimal = (value: number) => `${value.toFixed(1).replace('.', ',')}%`;
 
@@ -335,6 +197,7 @@ function UnitCard({
     period,
     showNumbers,
     sheetEnrollments,
+    managerView,
 }: {
     unit: Unit;
     row: UnitRow | undefined;
@@ -342,6 +205,7 @@ function UnitCard({
     period: string;
     showNumbers: boolean;
     sheetEnrollments: number | undefined;
+    managerView: boolean;
 }) {
     const progress = !campaign
         ? 0
@@ -372,6 +236,21 @@ function UnitCard({
                 )}
             </header>
             <p className="db-caption">{period}</p>
+            {managerView && (
+                <button
+                    className="db-manager-view"
+                    onClick={() =>
+                        router.get('/painel-gestor', {
+                            unidade_id: unit.id,
+                            como: 'gestor',
+                        })
+                    }
+                    type="button"
+                >
+                    <i aria-hidden="true" className="fas fa-eye" />
+                    Visualizar como gestor
+                </button>
+            )}
             {row && row.rematriculas !== null && (
                 <EnrollmentHighlight
                     matriculas={row.sales}
@@ -468,7 +347,12 @@ export default function Home({
                     Meu perfil e senha
                 </a>
             </div>
-            <PeriodFilter filters={filters} selectedUnitId={selectedUnitId} />
+            <PeriodFilter
+                filters={filters}
+                query={
+                    selectedUnitId ? { unidade_id: selectedUnitId } : undefined
+                }
+            />
 
             {metrics.rematriculas !== null && (
                 <EnrollmentHighlight
@@ -495,6 +379,7 @@ export default function Home({
                     )
                     .map((unit) => (
                         <UnitCard
+                            managerView={user.role === 'master'}
                             campaign={campaigns.find(
                                 (item) => item.unidade_id === unit.id,
                             )}
