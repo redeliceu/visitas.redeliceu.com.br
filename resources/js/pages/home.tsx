@@ -227,7 +227,25 @@ function UnitCard({
     return (
         <article className="db-unit">
             <header>
-                <h3>{unit.nome}</h3>
+                <div className="db-unit-name">
+                    <h3>{unit.nome}</h3>
+                    {managerView && (
+                        <button
+                            aria-label={`Visualizar ${unit.nome} como gestor`}
+                            className="db-manager-view"
+                            onClick={() =>
+                                router.get('/painel-gestor', {
+                                    unidade_id: unit.id,
+                                    como: 'gestor',
+                                })
+                            }
+                            title="Visualizar como gestor"
+                            type="button"
+                        >
+                            <i aria-hidden="true" className="fas fa-eye" />
+                        </button>
+                    )}
+                </div>
                 {campaign?.inicio && campaign.fim && (
                     <span>
                         Campanha {brDate(campaign.inicio)} a{' '}
@@ -236,21 +254,6 @@ function UnitCard({
                 )}
             </header>
             <p className="db-caption">{period}</p>
-            {managerView && (
-                <button
-                    className="db-manager-view"
-                    onClick={() =>
-                        router.get('/painel-gestor', {
-                            unidade_id: unit.id,
-                            como: 'gestor',
-                        })
-                    }
-                    type="button"
-                >
-                    <i aria-hidden="true" className="fas fa-eye" />
-                    Visualizar como gestor
-                </button>
-            )}
             {row && row.rematriculas !== null && (
                 <EnrollmentHighlight
                     matriculas={row.sales}
