@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
+import { PeriodMenu } from '@/components/visitas/PeriodFilter';
 import VisitLayout from '@/components/visitas/VisitLayout';
 import type { Auth } from '@/types/auth';
 
@@ -122,18 +123,22 @@ export default function Reports({
         return params.toString();
     }
 
-    function submit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
+    function load(inicio: string, fim: string) {
         router.get(
             '/relatorios',
             {
-                inicio: start,
-                fim: end,
+                inicio,
+                fim,
                 unidade_id: selectedUnitId ?? undefined,
                 vendedor_id: sellerId || undefined,
             },
             { preserveScroll: true },
         );
+    }
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        load(start, end);
     }
 
     return (
@@ -169,25 +174,20 @@ export default function Reports({
                 </div>
             </div>
             <form className="es-panel es-report-filters" onSubmit={submit}>
-                <label>
-                    Data inicial
-                    <input
-                        onChange={(event) => setStart(event.target.value)}
-                        required
-                        type="date"
-                        value={start}
+                <div className="es-filter-period">
+                    <span>Período</span>
+                    <PeriodMenu
+                        filters={{ inicio: start, fim: end }}
+                        onApply={({ inicio, fim }) => {
+                            if (inicio && fim) {
+                                setStart(inicio);
+                                setEnd(fim);
+                                load(inicio, fim);
+                            }
+                        }}
+                        requireDates
                     />
-                </label>
-                <label>
-                    Data final
-                    <input
-                        min={start}
-                        onChange={(event) => setEnd(event.target.value)}
-                        required
-                        type="date"
-                        value={end}
-                    />
-                </label>
+                </div>
                 <label>
                     Vendedor
                     <select

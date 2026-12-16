@@ -1,6 +1,8 @@
 import { router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import EnrollmentHighlight from '@/components/visitas/EnrollmentHighlight';
+import PeriodFilter, { periodLabel } from '@/components/visitas/PeriodFilter';
+import type { Filters } from '@/components/visitas/PeriodFilter';
 import VisitLayout from '@/components/visitas/VisitLayout';
 import type { Auth } from '@/types/auth';
 
@@ -97,6 +99,8 @@ type Props = {
     auth: Auth;
     units: Unit[];
     selectedUnitId: number | null;
+    managerView: boolean;
+    filters: Filters;
     period: Period;
     week: Week;
     goals: Goal[];
@@ -114,6 +118,9 @@ type Props = {
 
 /** Abaixo disto a taxa é pouco confiável. */
 const SMALL_SAMPLE = 5;
+
+/** Hoje no fuso do navegador, no formato dos campos de data. */
+const today = () => new Date().toLocaleDateString('sv-SE');
 
 const METRICS: Array<[Exclude<keyof Volumes, 'rematriculas'>, string]> = [
     ['leads', 'Leads'],
@@ -136,16 +143,17 @@ const plural = (value: number, one: string, many: string) =>
 
 function PeriodPicker({
     period,
-    selectedUnitId,
+    query,
 }: {
     period: Period;
-    selectedUnitId: number | null;
+    /** Unidade, modo gestor e filtro da visão geral. */
+    query: Record<string, string | number>;
 }) {
     function open(view: View, date: string | null) {
         router.get(
             window.location.pathname,
             {
-                ...(selectedUnitId ? { unidade_id: selectedUnitId } : {}),
+                ...query,
                 periodo: view,
                 ...(date ? { data: date } : {}),
             },
@@ -474,8 +482,8 @@ function OverallFunnel({
                         ` ${plural(sources.sem_data, 'lead sem data fica', 'leads sem data ficam')} de fora.`}
                 </p>
                 <p>
-                    <b>Agendamentos e visitas:</b> registros do sistema até
-                    hoje, em qualquer situação.{' '}
+                    <b>Agendamentos e visitas:</b> registros do sistema com data
+                    no período, em qualquer situação.{' '}
                     {overall.rematriculas === null ? (
                         <>
                             <b>Matrículas:</b> visitas matriculadas e leads
@@ -801,6 +809,8 @@ export default function ManagerPanel({
     auth,
     units,
     selectedUnitId,
+    managerView,
+    filters,
     period,
     week,
     goals,
@@ -819,23 +829,49 @@ export default function ManagerPanel({
         return null;
     }
 
+    const screen: Record<string, string | number> = {
+        ...(selectedUnitId ? { unidade_id: selectedUnitId } : {}),
+        ...(managerView ? { como: 'gestor' } : {}),
+    };
+    const overallQuery: Record<string, string> = {
+        ...(filters.inicio ? { inicio: filters.inicio } : {}),
+        ...(filters.fim ? { fim: filters.fim } : {}),
+    };
+    const performanceQuery = { periodo: period.tipo, data: period.inicio };
+    const filtered = Boolean(filters.inicio || filters.fim);
+
     return (
         <VisitLayout
             active="home"
             auth={auth}
-            preservedQuery={{ periodo: period.tipo, data: period.inicio }}
+            managerView={managerView}
+            preservedQuery={{
+                ...performanceQuery,
+                ...overallQuery,
+                ...(managerView ? { como: 'gestor' } : {}),
+            }}
             selectedUnitId={selectedUnitId}
             title="Painel do gestor"
             units={units}
         >
+            <PeriodFilter
+                filters={filters}
+                max={today()}
+                query={{ ...screen, ...performanceQuery }}
+            />
+
             {overall.rematriculas !== null && (
                 <EnrollmentHighlight
-                    caption="Sponte · até hoje"
+                    caption={`Sponte · ${filtered ? periodLabel(filters) : 'até hoje'}`}
                     matriculas={overall.sales}
-                    notes={{
-                        matriculas: `${week.matriculas_na_semana} nesta semana`,
-                        rematriculas: `${week.rematriculas_na_semana ?? 0} nesta semana`,
-                    }}
+                    notes={
+                        filtered
+                            ? undefined
+                            : {
+                                  matriculas: `${week.matriculas_na_semana} nesta semana`,
+                                  rematriculas: `${week.rematriculas_na_semana ?? 0} nesta semana`,
+                              }
+                    }
                     rematriculas={overall.rematriculas}
                     title="Matrículas e rematrículas"
                 />
@@ -870,7 +906,7 @@ export default function ManagerPanel({
             <section className="mp-card">
                 <header>
                     <h2>
-                        Visão geral <small>acumulado histórico</small>
+                        Visão geral <small>{periodLabel(filters)}</small>
                     </h2>
                 </header>
                 <OverallFunnel
@@ -893,7 +929,7 @@ export default function ManagerPanel({
                     </h2>
                     <PeriodPicker
                         period={period}
-                        selectedUnitId={selectedUnitId}
+                        query={{ ...screen, ...overallQuery }}
                     />
                 </header>
                 <Totals totals={totals} trend={trend} view={period.tipo} />

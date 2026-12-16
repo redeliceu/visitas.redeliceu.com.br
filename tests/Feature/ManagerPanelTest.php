@@ -83,6 +83,50 @@ class ManagerPanelTest extends TestCase
                 ->has('trend', 8));
     }
 
+    public function test_period_filter_narrows_the_overall_funnel(): void
+    {
+        $this->lead('2026-11-10');
+        $this->lead('2026-12-07');
+        $this->visit(null, '2026-11-20', 'Matriculado');
+        $this->visit(null, '2026-12-08', 'Aguardando');
+
+        $this->actingAs($this->manager)
+            ->get(route('painel-gestor', ['inicio' => '2026-11-01', 'fim' => '2026-11-30']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters', ['inicio' => '2026-11-01', 'fim' => '2026-11-30'])
+                ->where('overall', ['leads' => 1, 'appointments' => 0, 'visits' => 1, 'sales' => 1, 'rematriculas' => null])
+                ->where('leadSources.origens', [['origem' => 'Manual', 'total' => 1]])
+                // O desempenho segue na semana corrente.
+                ->where('totals.current.leads', 1));
+
+        $this->actingAs($this->manager)
+            ->get(route('painel-gestor', ['inicio' => '2026-12-05', 'fim' => '2026-12-01']))
+            ->assertSessionHasErrors('fim');
+    }
+
+    public function test_master_previews_the_panel_as_the_unit_manager(): void
+    {
+        $other = Unidade::query()->create(['nome' => 'Unidade Sul']);
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+
+        $this->actingAs($master)
+            ->get(route('painel-gestor', ['unidade_id' => $other->id, 'como' => 'gestor']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('painel-gestor')
+                ->where('managerView', true)
+                ->where('units', [['id' => $other->id, 'nome' => 'Unidade Sul']])
+                ->has('goals', 1));
+
+        // Sem unidade não há o que isolar.
+        $this->actingAs($master)->get(route('painel-gestor', ['como' => 'gestor']))->assertNotFound();
+
+        // Para o gestor o parâmetro não muda nada.
+        $this->actingAs($this->manager)
+            ->get(route('painel-gestor', ['como' => 'gestor']))
+            ->assertInertia(fn (Assert $page) => $page->where('managerView', false));
+    }
+
     public function test_manager_sees_this_week_and_what_is_left_of_each_goal(): void
     {
         $this->unit->forceFill(['meta_semanal' => 1, 'meta_mensal' => 5])->save();

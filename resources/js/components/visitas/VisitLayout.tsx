@@ -27,6 +27,8 @@ type Props = {
     preservedQuery?: Record<string, string>;
     /** Conteúdo ocupa toda a área (sem respiro), ex.: arena dos desafios. */
     fullBleed?: boolean;
+    /** Master vendo a tela como o gestor da unidade selecionada. */
+    managerView?: boolean;
     children: ReactNode;
 };
 
@@ -98,6 +100,7 @@ export default function VisitLayout({
     selectedUnitId,
     preservedQuery = {},
     fullBleed = false,
+    managerView = false,
     children,
 }: Props) {
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -111,6 +114,22 @@ export default function VisitLayout({
 
     if (!user) {
         return null;
+    }
+
+    // Na prévia, menu e cabeçalho ficam como os do gestor.
+    const role = managerView ? 'gestor' : user.role;
+    const unitName = units.find((unit) => unit.id === selectedUnitId)?.nome;
+
+    // Na prévia, o menu continua filtrado na escola.
+    function menuHref(href: string) {
+        if (!managerView) {
+            return href;
+        }
+
+        const path = href === '/' ? '/painel-gestor' : href;
+        const mode = href === '/' ? '&como=gestor' : '';
+
+        return `${path}?unidade_id=${selectedUnitId}${mode}`;
     }
 
     function selectUnit(unitId: string) {
@@ -144,7 +163,7 @@ export default function VisitLayout({
                             <li key={item.key}>
                                 <a
                                     className={`nav-item${active === item.key ? ' active' : ''}`}
-                                    href={item.href}
+                                    href={menuHref(item.href)}
                                     aria-current={
                                         active === item.key ? 'page' : undefined
                                     }
@@ -158,7 +177,7 @@ export default function VisitLayout({
                                 </a>
                             </li>
                         ))}
-                        {user.role === 'master' && (
+                        {role === 'master' && (
                             <>
                                 <li>
                                     <a
@@ -251,17 +270,16 @@ export default function VisitLayout({
                                     title="Selecionar unidade"
                                     value={selectedUnitId ?? ''}
                                 >
-                                    {user.role === 'master' && (
+                                    {role === 'master' && (
                                         <option value="">
                                             Todas as unidades
                                         </option>
                                     )}
-                                    {user.role !== 'master' &&
-                                        units.length > 1 && (
-                                            <option value="">
-                                                Todas as unidades vinculadas
-                                            </option>
-                                        )}
+                                    {role !== 'master' && units.length > 1 && (
+                                        <option value="">
+                                            Todas as unidades vinculadas
+                                        </option>
+                                    )}
                                     {units.map((unit) => (
                                         <option key={unit.id} value={unit.id}>
                                             {unit.nome}
@@ -286,7 +304,7 @@ export default function VisitLayout({
                                             {user.name}
                                         </span>
                                         <span className="topbar-user-role">
-                                            {roleLabels[user.role]}
+                                            {roleLabels[role]}
                                         </span>
                                     </span>
                                     <i
@@ -336,6 +354,28 @@ export default function VisitLayout({
                         {firstError && (
                             <div className="visit-notice error" role="alert">
                                 {firstError}
+                            </div>
+                        )}
+                        {managerView && (
+                            <div className="visit-manager-view" role="status">
+                                <p>
+                                    <i
+                                        aria-hidden="true"
+                                        className="fas fa-eye"
+                                    />
+                                    <span>
+                                        Visualizando como gestor de{' '}
+                                        <b>{unitName}</b>. As outras telas do
+                                        menu abrem com o seu acesso master,
+                                        filtradas nesta escola.
+                                    </span>
+                                </p>
+                                <button
+                                    onClick={() => router.get('/')}
+                                    type="button"
+                                >
+                                    Voltar à visão master
+                                </button>
                             </div>
                         )}
                         {children}

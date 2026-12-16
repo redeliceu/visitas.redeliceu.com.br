@@ -4904,37 +4904,6 @@
     box-shadow: 0 1px 4px #0f315026;
 }
 
-.db-range {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 4px 4px 14px;
-    border: 1px solid #dde6f0;
-    border-radius: 999px;
-    background: #fff;
-    color: #6a7a8d;
-    font-size: 0.82rem;
-}
-
-.db-range input {
-    width: 128px;
-    border: 0;
-    background: transparent;
-    color: #15334f;
-    font: inherit;
-}
-
-.db-range button {
-    padding: 7px 14px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--primary);
-    color: #fff;
-    font-size: 0.82rem;
-    font-weight: 600;
-    cursor: pointer;
-}
-
 .db-funnel {
     padding: 18px 20px 20px;
     border: 1px solid #e1e9f1;
@@ -5284,8 +5253,7 @@
 
 @media (max-width: 560px) {
     .db-filter,
-    .db-segments,
-    .db-range {
+    .db-segments {
         width: 100%;
     }
 
@@ -5295,26 +5263,6 @@
 
     .db-segments button {
         flex: 1 1 auto;
-    }
-
-    .db-range {
-        flex-wrap: wrap;
-        padding: 8px 12px;
-        border-radius: 16px;
-    }
-
-    .db-range i {
-        display: none;
-    }
-
-    .db-range input {
-        flex: 1;
-        width: auto;
-        min-width: 0;
-    }
-
-    .db-range button {
-        width: 100%;
     }
 
     .db-unit {
@@ -6414,4 +6362,239 @@
     .mt-card > footer {
         padding-inline: 14px;
     }
+}
+
+/* Visualizar como gestor: botão no dashboard master e faixa da prévia. */
+.db-manager-view {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 8px;
+    padding: 6px 12px;
+    border: 1px solid #c9d6ea;
+    border-radius: 8px;
+    background: #f4f7fc;
+    color: #1d3f72;
+    font-weight: 600;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.db-manager-view:hover {
+    background: #e8eefa;
+}
+
+.visit-manager-view {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 16px;
+    padding: 10px 16px;
+    border: 1px solid #f0d9a8;
+    border-radius: 9px;
+    background: #fff9eb;
+    color: #76500b;
+}
+
+.visit-manager-view p {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+}
+
+.visit-manager-view button {
+    padding: 6px 12px;
+    border: 1px solid currentcolor;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* Filtro de período: botão com o período em vigor e menu. */
+.pm {
+    position: relative;
+    max-width: 100%;
+}
+
+.pm .pm-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 42px;
+    padding: 0 14px;
+    border: 1px solid #d5deea;
+    border-radius: 11px;
+    background: #fff;
+    color: #15334f;
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.pm .pm-trigger:hover,
+.pm .pm-trigger[aria-expanded='true'] {
+    border-color: var(--primary);
+}
+
+.pm-trigger span {
+    flex: 1;
+    white-space: nowrap;
+}
+
+.pm-trigger small {
+    color: #58718d;
+    font-size: 0.82rem;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.pm-trigger .fa-chevron-down {
+    color: #58718d;
+    font-size: 0.7rem;
+}
+
+.pm-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 30;
+    box-sizing: border-box;
+    width: 330px;
+    max-width: calc(100vw - 56px);
+    padding: 8px;
+    border: 1px solid #d5deea;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 12px 32px #0f315026;
+}
+
+.pm-panel ul {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pm .pm-panel li button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: #15334f;
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.pm .pm-panel li button:hover {
+    background: #f1f4f9;
+}
+
+.pm .pm-panel li button[aria-pressed='true'] {
+    background: #e6ecf8;
+}
+
+.pm-panel li small {
+    color: #58718d;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.pm-custom {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 12px 6px 4px;
+    border-top: 1px solid #e6edf5;
+}
+
+.pm-custom > span {
+    color: #58718d;
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+.pm-custom > div {
+    display: flex;
+    gap: 8px;
+}
+
+.pm .pm-panel input {
+    flex: 1;
+    box-sizing: border-box;
+    width: 0;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0 8px;
+    border: 1px solid #d5deea;
+    border-radius: 9px;
+    background: #fff;
+    color: #15334f;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 400;
+}
+
+.pm-custom p {
+    margin: 0;
+    color: #b42332;
+    font-size: 0.78rem;
+}
+
+.pm .pm-custom > button {
+    min-height: 40px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--primary);
+    color: #fff;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.pm .pm-custom > button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* Nos painéis de filtro, o período ocupa uma coluna como os demais campos. */
+.es-filter-period {
+    display: flex;
+    flex: 1 1 250px;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    color: #18334f;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.es-report-filters .es-filter-period {
+    color: #36516a;
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+
+.es-report-filters .pm .pm-trigger {
+    min-height: 40px;
+    border-radius: 8px;
 }
