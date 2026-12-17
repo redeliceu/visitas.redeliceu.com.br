@@ -10,6 +10,12 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Ranking do mês (R-52): soma dos pontos dos desafios congelados no mês.
+ *
+ * Desafios com "considerar vendedores" (missão geral) gravam um resultado por
+ * vendedor e deixam os pontos da unidade na linha do melhor vendedor dela; as
+ * demais linhas têm 0 ponto. Por isso as linhas com `vendedor_id` entram na
+ * soma sem duplicar. Missão individual guarda o destaque em JSON, e o tipo
+ * legado "melhor vendedor" fica de fora (R-31).
  */
 class MonthlyRanking
 {
@@ -23,7 +29,6 @@ class MonthlyRanking
 
         $results = DesafioResultado::query()
             ->whereNotNull('unidade_id')
-            ->whereNull('vendedor_id')
             ->whereHas('desafio', fn (Builder $query) => $query
                 ->whereNull('cancelado_em')
                 ->whereBetween('congelado_em', [$start, $end])
