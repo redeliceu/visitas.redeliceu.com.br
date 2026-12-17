@@ -10,7 +10,7 @@ import RecordModal, { Field } from '@/components/visitas/RecordModal';
 import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
 import StatusPill from '@/components/visitas/StatusPill';
 import VisitLayout from '@/components/visitas/VisitLayout';
-import { daysFromToday } from '@/lib/dates';
+import { daysFromToday, isThisWeek } from '@/lib/dates';
 import type { Auth } from '@/types/auth';
 
 type Unit = { id: number; nome: string };
@@ -36,7 +36,7 @@ type AppointmentData = {
     observacoes: string;
     status: string;
 };
-type AppointmentView = 'proximos' | 'vencidos' | 'todos';
+type AppointmentView = 'semana' | 'vencidos' | 'todos';
 type Props = {
     auth: Auth;
     appointments: Appointment[];
@@ -91,15 +91,15 @@ export default function Appointments({
     // D-064: excluir é só de gestor e master.
     const canDelete = auth.user?.role !== 'atendimento';
     const sheetSync = useSheetSync(form.data.unidade_id);
-    // Ordem para o dia a dia: próximos primeiro; vencidos à parte.
-    const [view, setView] = useState<AppointmentView>('proximos');
+    // Ordem para o dia a dia: a semana (seg a dom) em ordem; vencidos à parte.
+    const [view, setView] = useState<AppointmentView>('semana');
     const views = useMemo(() => {
         const byWhen = (a: Appointment, b: Appointment) =>
             `${a.data ?? ''} ${a.horario ?? ''}`.localeCompare(
                 `${b.data ?? ''} ${b.horario ?? ''}`,
             );
-        const upcoming = appointments
-            .filter((item) => (daysFromToday(item.data) ?? 0) >= 0)
+        const week = appointments
+            .filter((item) => isThisWeek(item.data))
             .sort(byWhen);
         const overdue = appointments
             .filter(
@@ -109,7 +109,7 @@ export default function Appointments({
             )
             .sort((a, b) => byWhen(b, a));
 
-        return { proximos: upcoming, vencidos: overdue, todos: appointments };
+        return { semana: week, vencidos: overdue, todos: appointments };
     }, [appointments]);
 
     // Para o vendedor, a linha abre a ficha da família (Fase 2).
@@ -224,7 +224,7 @@ export default function Appointments({
             >
                 {(
                     [
-                        ['proximos', 'Hoje e próximos'],
+                        ['semana', 'Essa semana'],
                         ['vencidos', 'Vencidos'],
                         ['todos', 'Todos'],
                     ] as const

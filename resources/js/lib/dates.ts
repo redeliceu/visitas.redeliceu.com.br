@@ -69,3 +69,17 @@ export function dayHint(value: string | null | undefined): string | null {
         new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay()
     ];
 }
+
+/** Data na semana atual, de segunda a domingo. */
+export function isThisWeek(value: string | null | undefined): boolean {
+    const days = daysFromToday(value);
+
+    if (days === null) {
+        return false;
+    }
+
+    // Dias desde a segunda-feira desta semana (domingo = 6).
+    const sinceMonday = (new Date().getDay() + 6) % 7;
+
+    return days >= -sinceMonday && days <= 6 - sinceMonday;
+}
