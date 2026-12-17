@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
 import FamilyDrawer from '@/components/visitas/FamilyDrawer';
+import PhoneCell from '@/components/visitas/PhoneCell';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
 import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
 import StatusPill from '@/components/visitas/StatusPill';
@@ -515,7 +516,11 @@ export default function Leads({
                                                     </span>
                                                 </button>
                                             </td>
-                                            <td>{lead.telefone || '—'}</td>
+                                            <td>
+                                                <PhoneCell
+                                                    value={lead.telefone}
+                                                />
+                                            </td>
                                             <td>
                                                 {lead.vendedor?.nome ||
                                                     (sellerScoped

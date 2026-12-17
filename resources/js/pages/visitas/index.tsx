@@ -5,6 +5,7 @@ import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
 import DateCell from '@/components/visitas/DateCell';
 import FamilyDrawer from '@/components/visitas/FamilyDrawer';
+import PhoneCell from '@/components/visitas/PhoneCell';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
 import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
 import StatusPill from '@/components/visitas/StatusPill';
@@ -360,7 +361,9 @@ export default function Visits({
                                             )}
                                         <td>{visit.responsavel || '—'}</td>
                                         <td>{visit.aluno || '—'}</td>
-                                        <td>{visit.telefone || '—'}</td>
+                                        <td>
+                                            <PhoneCell value={visit.telefone} />
+                                        </td>
                                         <td>{visit.vendedor?.nome ?? '—'}</td>
                                         <td>
                                             <StatusPill status={visit.status} />

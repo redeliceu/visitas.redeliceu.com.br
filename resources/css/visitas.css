@@ -6915,3 +6915,71 @@
     color: #a52b39;
     font-weight: 700;
 }
+
+/* Agendamentos: atalhos Hoje e próximos / Vencidos / Todos. */
+.view-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.view-chip {
+    min-height: 38px;
+    padding: 6px 14px;
+    border: 1px solid #c5d3e8;
+    border-radius: 99px;
+    background: #fff;
+    color: #032066;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.view-chip b {
+    margin-left: 4px;
+    padding: 0 7px;
+    border-radius: 99px;
+    background: #e6ecf8;
+}
+
+.view-chip.warn b {
+    background: #fde8ea;
+    color: #a52b39;
+}
+
+.view-chip[aria-pressed='true'] {
+    border-color: #032066;
+    background: #032066;
+    color: #fff;
+}
+
+.view-chip[aria-pressed='true'] b {
+    background: rgba(255, 255, 255, 0.2);
+    color: #fff;
+}
+
+.view-chip:focus-visible {
+    outline: 3px solid #69bce8;
+    outline-offset: 2px;
+}
+
+/* Telefone formatado; inválido com aviso. */
+.phone-cell {
+    display: inline-grid;
+    gap: 1px;
+    white-space: nowrap;
+}
+
+.phone-cell.invalid {
+    color: #a52b39;
+}
+
+.phone-cell small {
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+/* Ação principal da linha com texto. */
+.es-row-primary {
+    white-space: nowrap;
+}

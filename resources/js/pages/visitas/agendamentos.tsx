@@ -1,14 +1,16 @@
 import { router, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
 import DateCell from '@/components/visitas/DateCell';
+import PhoneCell from '@/components/visitas/PhoneCell';
 import FamilyDrawer from '@/components/visitas/FamilyDrawer';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
 import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
 import StatusPill from '@/components/visitas/StatusPill';
 import VisitLayout from '@/components/visitas/VisitLayout';
+import { daysFromToday } from '@/lib/dates';
 import type { Auth } from '@/types/auth';
 
 type Unit = { id: number; nome: string };
@@ -34,6 +36,7 @@ type AppointmentData = {
     observacoes: string;
     status: string;
 };
+type AppointmentView = 'proximos' | 'vencidos' | 'todos';
 type Props = {
     auth: Auth;
     appointments: Appointment[];
@@ -88,6 +91,37 @@ export default function Appointments({
     // D-064: excluir é só de gestor e master.
     const canDelete = auth.user?.role !== 'atendimento';
     const sheetSync = useSheetSync(form.data.unidade_id);
+    // Ordem para o dia a dia: próximos primeiro; vencidos à parte.
+    const [view, setView] = useState<AppointmentView>('proximos');
+    const views = useMemo(() => {
+        const byWhen = (a: Appointment, b: Appointment) =>
+            `${a.data ?? ''} ${a.horario ?? ''}`.localeCompare(
+                `${b.data ?? ''} ${b.horario ?? ''}`,
+            );
+        const upcoming = appointments
+            .filter((item) => (daysFromToday(item.data) ?? 0) >= 0)
+            .sort(byWhen);
+        const overdue = appointments
+            .filter(
+                (item) =>
+                    item.status === 'Agendado' &&
+                    (daysFromToday(item.data) ?? 0) < 0,
+            )
+            .sort((a, b) => byWhen(b, a));
+
+        return { proximos: upcoming, vencidos: overdue, todos: appointments };
+    }, [appointments]);
+
+    // Para o vendedor, a linha abre a ficha da família (Fase 2).
+    function openRow(appointment: Appointment) {
+        if (isSeller && appointment.lead_id !== null) {
+            setFichaLeadId(appointment.lead_id);
+
+            return;
+        }
+
+        openAppointment(appointment);
+    }
 
     function openAppointment(appointment: Appointment | null = null) {
         setEditing(appointment);
@@ -183,9 +217,33 @@ export default function Appointments({
                     + Agendamento
                 </button>
             </div>
+            <div
+                aria-label="Quais agendamentos mostrar"
+                className="view-chips"
+                role="group"
+            >
+                {(
+                    [
+                        ['proximos', 'Hoje e próximos'],
+                        ['vencidos', 'Vencidos'],
+                        ['todos', 'Todos'],
+                    ] as const
+                ).map(([key, label]) => (
+                    <button
+                        aria-pressed={view === key}
+                        className={`view-chip${key === 'vencidos' && views.vencidos.length > 0 ? ' warn' : ''}`}
+                        key={key}
+                        onClick={() => setView(key)}
+                        type="button"
+                    >
+                        {label} <b>{views[key].length}</b>
+                    </button>
+                ))}
+            </div>
             <ListFilters
+                key={view}
                 page="agendamentos"
-                rows={appointments}
+                rows={views[view]}
                 sellers={sellers}
                 statuses={statuses}
             >
@@ -204,7 +262,7 @@ export default function Appointments({
                                         <th>Responsável</th>
                                         <th>Aluno</th>
                                         <th>Telefone</th>
-                                        <th>Vendedor</th>
+                                        {!isSeller && <th>Vendedor</th>}
                                         <th>Status</th>
                                         <th>Ações</th>
                                     </tr>
@@ -212,7 +270,7 @@ export default function Appointments({
                                 <tbody>
                                     {filteredAppointments.map((appointment) => (
                                         <tr
-                                            aria-label={`Editar agendamento de ${appointment.responsavel ?? ''}`}
+                                            aria-label={`${isSeller && appointment.lead_id !== null ? 'Abrir ficha' : 'Editar agendamento'} de ${appointment.responsavel ?? ''}`}
                                             key={appointment.id}
                                             onClick={(event) => {
                                                 const target = event.target;
@@ -225,7 +283,7 @@ export default function Appointments({
                                                     return;
                                                 }
 
-                                                openAppointment(appointment);
+                                                openRow(appointment);
                                             }}
                                             onKeyDown={(event) => {
                                                 if (
@@ -235,9 +293,7 @@ export default function Appointments({
                                                         event.key === ' ')
                                                 ) {
                                                     event.preventDefault();
-                                                    openAppointment(
-                                                        appointment,
-                                                    );
+                                                    openRow(appointment);
                                                 }
                                             }}
                                             tabIndex={0}
@@ -269,18 +325,43 @@ export default function Appointments({
                                             </td>
                                             <td>{appointment.aluno || '—'}</td>
                                             <td>
-                                                {appointment.telefone || '—'}
+                                                <PhoneCell
+                                                    value={appointment.telefone}
+                                                />
                                             </td>
-                                            <td>
-                                                {appointment.vendedor?.nome ??
-                                                    '—'}
-                                            </td>
+                                            {!isSeller && (
+                                                <td>
+                                                    {appointment.vendedor
+                                                        ?.nome ?? '—'}
+                                                </td>
+                                            )}
                                             <td>
                                                 <StatusPill
                                                     status={appointment.status}
                                                 />
                                             </td>
                                             <td>
+                                                {appointment.status ===
+                                                    'Agendado' &&
+                                                    appointment.visita_id ===
+                                                        null && (
+                                                        <button
+                                                            className="btn btn-primary es-row-primary"
+                                                            onClick={() =>
+                                                                convertAppointment(
+                                                                    appointment,
+                                                                )
+                                                            }
+                                                            title="Registrar visita (a família compareceu)"
+                                                            type="button"
+                                                        >
+                                                            <i
+                                                                className="fas fa-arrow-right-to-bracket"
+                                                                aria-hidden="true"
+                                                            />{' '}
+                                                            Registrar visita
+                                                        </button>
+                                                    )}{' '}
                                                 {appointment.lead_id !==
                                                     null && (
                                                     <button
@@ -313,39 +394,6 @@ export default function Appointments({
                                                 >
                                                     <i
                                                         className="fas fa-pen"
-                                                        aria-hidden="true"
-                                                    />
-                                                </button>{' '}
-                                                <button
-                                                    aria-label={
-                                                        appointment.visita_id
-                                                            ? 'Visita já registrada'
-                                                            : 'Registrar visita (a família compareceu)'
-                                                    }
-                                                    className="btn btn-primary es-icon-action"
-                                                    disabled={
-                                                        appointment.visita_id !==
-                                                            null ||
-                                                        appointment.status ===
-                                                            'Cancelado'
-                                                    }
-                                                    onClick={() =>
-                                                        convertAppointment(
-                                                            appointment,
-                                                        )
-                                                    }
-                                                    title={
-                                                        appointment.visita_id
-                                                            ? 'Visita já registrada'
-                                                            : appointment.status ===
-                                                                'Cancelado'
-                                                              ? 'Agendamento cancelado'
-                                                              : 'Registrar visita (a família compareceu)'
-                                                    }
-                                                    type="button"
-                                                >
-                                                    <i
-                                                        className="fas fa-arrow-right-to-bracket"
                                                         aria-hidden="true"
                                                     />
                                                 </button>{' '}
