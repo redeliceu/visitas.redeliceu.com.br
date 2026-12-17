@@ -3,6 +3,9 @@ import type { FormEvent } from 'react';
 import { useState } from 'react';
 import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
+import DateCell from '@/components/visitas/DateCell';
+import FamilyDrawer from '@/components/visitas/FamilyDrawer';
+import PhoneCell from '@/components/visitas/PhoneCell';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
 import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
 import StatusPill from '@/components/visitas/StatusPill';
@@ -26,6 +29,7 @@ type Enrollment = {
     turma?: { id: number; nome: string; periodo: string } | null;
 };
 type Visit = FilterableRecord & {
+    lead_id: number | null;
     status: string | null;
     unidade_id: number;
     unidade?: Unit | null;
@@ -113,6 +117,9 @@ export default function Visits({
     const [enrollmentVisit, setEnrollmentVisit] = useState<Visit | null>(null);
     const [assigningClass, setAssigningClass] = useState(false);
     const [modalOpen, setModalOpen] = useState(false);
+    // Fase 2: ficha da família aberta pela linha.
+    const [fichaLeadId, setFichaLeadId] = useState<number | null>(null);
+    const isSeller = auth.user?.role === 'atendimento';
     const form = useForm<VisitData>(emptyVisit(selectedUnitId, units));
     // D-064: excluir é só de gestor e master.
     const canDelete = auth.user?.role !== 'atendimento';
@@ -341,7 +348,7 @@ export default function Visits({
                                         tabIndex={0}
                                     >
                                         <td>
-                                            {visit.data?.slice(0, 10) || '—'}
+                                            <DateCell value={visit.data} />
                                         </td>
                                         <td>
                                             {visit.horario?.slice(0, 5) || '—'}
@@ -354,7 +361,9 @@ export default function Visits({
                                             )}
                                         <td>{visit.responsavel || '—'}</td>
                                         <td>{visit.aluno || '—'}</td>
-                                        <td>{visit.telefone || '—'}</td>
+                                        <td>
+                                            <PhoneCell value={visit.telefone} />
+                                        </td>
                                         <td>{visit.vendedor?.nome ?? '—'}</td>
                                         <td>
                                             <StatusPill status={visit.status} />
@@ -369,6 +378,24 @@ export default function Visits({
                                                     : '—'}
                                         </td>
                                         <td>
+                                            {visit.lead_id !== null && (
+                                                <button
+                                                    aria-label="Abrir ficha da família"
+                                                    className="btn btn-secondary es-icon-action"
+                                                    onClick={() =>
+                                                        setFichaLeadId(
+                                                            visit.lead_id,
+                                                        )
+                                                    }
+                                                    title="Abrir ficha da família"
+                                                    type="button"
+                                                >
+                                                    <i
+                                                        className="fas fa-address-card"
+                                                        aria-hidden="true"
+                                                    />
+                                                </button>
+                                            )}{' '}
                                             <button
                                                 aria-label="Editar visita"
                                                 className="btn btn-secondary es-icon-action"
@@ -824,6 +851,13 @@ export default function Visits({
                             </p>
                         )}
                 </RecordModal>
+            )}
+            {fichaLeadId !== null && (
+                <FamilyDrawer
+                    isSeller={isSeller}
+                    leadId={fichaLeadId}
+                    onClose={() => setFichaLeadId(null)}
+                />
             )}
         </VisitLayout>
     );
