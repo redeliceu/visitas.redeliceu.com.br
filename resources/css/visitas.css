@@ -3583,6 +3583,43 @@
     color: #c9dcff;
 }
 
+/* Tripulantes da semana: empate e legenda de posição e sequência. */
+.mm-crew-tie {
+    align-self: flex-start;
+    margin-top: 2px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: rgba(201, 220, 255, 0.16);
+    color: #c9dcff;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.mm-crew-legend {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 10px 20px;
+    margin: 14px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid rgba(201, 220, 255, 0.15);
+}
+
+.mm-crew-legend dt {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.mm-crew-legend dd {
+    margin: 2px 0 0;
+    color: #c9dcff;
+    font-size: 12px;
+    line-height: 1.45;
+}
+
 .mm-crew-total {
     font-size: 12px;
     font-weight: 700;
@@ -6982,41 +7019,4 @@
 /* Ação principal da linha com texto. */
 .es-row-primary {
     white-space: nowrap;
-}
-
-/* Tripulantes da semana: empate e legenda de posição e sequência. */
-.mm-crew-tie {
-    align-self: flex-start;
-    margin-top: 2px;
-    padding: 0 6px;
-    border-radius: 4px;
-    background: rgba(201, 220, 255, 0.16);
-    color: #c9dcff;
-    font-size: 11px;
-    font-weight: 700;
-}
-
-.mm-crew-legend {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-    gap: 10px 20px;
-    margin: 14px 0 0;
-    padding-top: 12px;
-    border-top: 1px solid rgba(201, 220, 255, 0.15);
-}
-
-.mm-crew-legend dt {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: #ffffff;
-    font-size: 13px;
-    font-weight: 700;
-}
-
-.mm-crew-legend dd {
-    margin: 2px 0 0;
-    color: #c9dcff;
-    font-size: 12px;
-    line-height: 1.45;
 }
