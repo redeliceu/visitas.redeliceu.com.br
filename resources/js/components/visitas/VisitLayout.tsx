@@ -16,6 +16,7 @@ type Props = {
         | 'desafios'
         | 'relatorios'
         | 'planilha-pendencias'
+        | 'conferencia-matriculas'
         | 'vendedores'
         | 'painel-vendas'
         | 'legacy-import'
@@ -55,6 +56,12 @@ const navigation: {
         key: 'agendamentos',
     },
     { href: '/visitas', icon: 'fa-school', label: 'Visitas', key: 'visitas' },
+    {
+        href: '/matriculas/conferencia',
+        icon: 'fa-clipboard-check',
+        label: 'Conferir matrículas',
+        key: 'conferencia-matriculas',
+    },
     {
         href: '/vendedores',
         icon: 'fa-users',
@@ -119,6 +126,7 @@ export default function VisitLayout({
         errors?: Record<string, string>;
         flash?: { success?: string | null; warning?: string | null };
         unitPendings?: Record<string, number> | null;
+        enrollmentChecks?: number | null;
     }>();
     const user = auth.user;
     const firstError = Object.values(page.props.errors ?? {})[0];
@@ -133,6 +141,8 @@ export default function VisitLayout({
     // D-061: o vendedor trabalha uma unidade por vez e vê as pendências das outras.
     const isSeller = role === 'atendimento';
     const unitPendings = page.props.unitPendings ?? {};
+    // D-065: matrículas aguardando conferência no Sponte.
+    const enrollmentChecks = page.props.enrollmentChecks ?? 0;
     const menu = navigation.filter((item) => !(isSeller && item.managerOnly));
 
     function unitLabel(unit: Unit) {
@@ -199,6 +209,15 @@ export default function VisitLayout({
                                         aria-hidden="true"
                                     />
                                     <span>{item.label}</span>
+                                    {item.key === 'conferencia-matriculas' &&
+                                        enrollmentChecks > 0 && (
+                                            <b
+                                                aria-label={`${enrollmentChecks} para conferir`}
+                                                className="nav-badge"
+                                            >
+                                                {enrollmentChecks}
+                                            </b>
+                                        )}
                                 </a>
                             </li>
                         ))}

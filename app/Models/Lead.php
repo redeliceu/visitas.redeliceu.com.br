@@ -55,6 +55,7 @@ class Lead extends Model
     {
         static::created(function (Lead $lead): void {
             $lead->recordStatusChange(null, $lead->status_id);
+            $lead->openEnrollmentCheck();
         });
 
         static::updated(function (Lead $lead): void {
@@ -63,8 +64,32 @@ class Lead extends Model
                     $lead->getOriginal('status_id'),
                     $lead->status_id,
                 );
+                $lead->openEnrollmentCheck();
             }
         });
+    }
+
+    /**
+     * D-065: toda lead que passa a Matriculado (botão, edição ou planilha)
+     * entra na conferência de matrícula no Sponte.
+     */
+    private function openEnrollmentCheck(): void
+    {
+        if ($this->status_id === null) {
+            return;
+        }
+
+        $name = LeadStatus::query()->whereKey($this->status_id)->value('nome');
+
+        if ($name === 'Matriculado') {
+            MatriculaConferencia::abrirPara($this);
+        }
+    }
+
+    /** @return HasMany<MatriculaConferencia, $this> */
+    public function conferenciasMatricula(): HasMany
+    {
+        return $this->hasMany(MatriculaConferencia::class);
     }
 
     /*

@@ -6983,3 +6983,40 @@
 .es-row-primary {
     white-space: nowrap;
 }
+
+/* Conferência da matrícula no Sponte (D-065). */
+.nav-badge {
+    margin-left: auto;
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: #a52b39;
+    color: #fff;
+    font-size: 0.72rem;
+    text-align: center;
+}
+
+.check-status {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: #e6ecf8;
+    color: #244b9b;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.check-status.ok {
+    background: #e3f5ea;
+    color: #17683f;
+}
+
+.check-status.off {
+    background: #fff3d6;
+    color: #76500b;
+}
+
+.check-actions {
+    white-space: nowrap;
+}

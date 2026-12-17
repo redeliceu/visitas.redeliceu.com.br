@@ -14,6 +14,7 @@ use App\Http\Controllers\FamilyFileController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\LeadFollowUpController;
 use App\Http\Controllers\ManagerPanelController;
+use App\Http\Controllers\MatriculaConferenciaController;
 use App\Http\Controllers\PlanilhaPendenciaController;
 use App\Http\Controllers\RelatorioController;
 use App\Http\Controllers\TurmaController;
@@ -57,6 +58,9 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/turmas', [TurmaController::class, 'index'])->name('turmas.index');
     Route::get('/turmas/{turma}', [TurmaController::class, 'show'])->name('turmas.show');
     Route::get('/planilha/pendencias', [PlanilhaPendenciaController::class, 'index'])->name('planilha.pendencias');
+    // D-065: conferência da matrícula no Sponte.
+    Route::get('/matriculas/conferencia', [MatriculaConferenciaController::class, 'index'])->name('matriculas.conferencia');
+    Route::patch('/matriculas/conferencia/{conferencia}', [MatriculaConferenciaController::class, 'update'])->name('matriculas.conferencia.update');
     Route::get('/desafios', [DesafioController::class, 'index'])->name('desafios.index');
     Route::get('/desafios/{desafio}', [DesafioController::class, 'show'])->whereNumber('desafio')->name('desafios.show');
     Route::post('/desafios/{desafio}/comentarios', [DesafioController::class, 'comment'])
