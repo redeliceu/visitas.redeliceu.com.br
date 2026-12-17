@@ -172,7 +172,7 @@ class FamilyFileService
                     continue;
                 }
 
-                $changes[] = ($change['field'] ?? 'Campo').': '.($change['old'] ?? '—').' → '.($change['new'] ?? '—');
+                $changes[] = ($change['field'] ?? 'Campo').': '.$this->changeValue($change['old'] ?? null).' → '.$this->changeValue($change['new'] ?? null);
             }
 
             if ($changes === []) {
@@ -275,6 +275,25 @@ class FamilyFileService
             'texto' => $text === null || trim($text) === '' ? null : $text,
             'autor' => $author,
         ];
+    }
+
+    /**
+     * Valor de uma alteração para leitura: datas gravadas como "2026-12-02
+     * 00:00:00" aparecem como 02/12/2026.
+     */
+    private function changeValue(mixed $value): string
+    {
+        if ($value === null || $value === '') {
+            return '—';
+        }
+
+        $text = (string) $value;
+
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[ T]00:00(?::00)?)?$/', $text, $parts) === 1) {
+            return $parts[3].'/'.$parts[2].'/'.$parts[1];
+        }
+
+        return $text;
     }
 
     private function date(mixed $value): ?string

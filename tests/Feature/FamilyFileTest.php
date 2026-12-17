@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Agendamento;
 use App\Models\Lead;
+use App\Models\LeadHistory;
 use App\Models\LeadStatus;
 use App\Models\Turma;
 use App\Models\Unidade;
@@ -142,6 +143,21 @@ class FamilyFileTest extends TestCase
             ->getJson(route('leads.ficha', $lead))
             ->assertJsonPath('stage', LeadStage::VISITOU)
             ->assertJsonPath('enrollableVisit.id', $visit->id);
+    }
+
+    public function test_timeline_shows_changed_dates_in_brazilian_format(): void
+    {
+        $lead = $this->lead('Novo', $this->sellerRecord);
+        LeadHistory::query()->create([
+            'lead_id' => $lead->id,
+            'user_id' => null,
+            'changes' => [['field' => 'Data de matrícula', 'old' => null, 'new' => '2026-12-02 00:00:00']],
+            'created_at' => now(),
+        ]);
+
+        $this->actingAs($this->seller)
+            ->getJson(route('leads.ficha', $lead))
+            ->assertJsonFragment(['texto' => 'Data de matrícula: — → 02/12/2026']);
     }
 
     public function test_statuses_are_grouped_in_six_stages(): void
