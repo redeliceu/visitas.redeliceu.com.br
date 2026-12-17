@@ -65,11 +65,31 @@ class SharedSheetCyclesTest extends TestCase
 
         $this->assertSame(['Ana'], Lead::query()->where('unidade_id', $this->younger->id)->pluck('aluno')->all());
         $this->assertSame(1, $result['other_unit']);
-        $this->assertCount(1, $result['failed_rows']);
+        // Sem ciclo e sem turma, mas sem STATUS "Em Negociação": não é pendência.
+        $this->assertCount(0, $result['failed_rows']);
 
         $importer->importFile($path, $this->older->id, fillOnly: true);
 
         $this->assertSame(['Bia'], Lead::query()->where('unidade_id', $this->older->id)->pluck('aluno')->all());
+    }
+
+    public function test_only_negotiation_requires_student_cycle_and_series_and_scheduled_requires_a_date(): void
+    {
+        $path = $this->spreadsheet([
+            ['Caio', '11900000003', '', '', 'Em Negociação'],
+            ['', '11900000004', 'Ensino Fundamental I', '', 'Em Negociação'],
+            ['Dani', '11900000005', 'Ensino Fundamental I', '', 'Agendado'],
+            ['Eva', '11900000006', 'Ensino Fundamental I', '', 'Atendendo'],
+        ]);
+
+        $result = app(LegacyLeadImportService::class)->importFile($path, $this->younger->id, fillOnly: true);
+        $motivos = array_column($result['failed_details'], 'motivo');
+
+        $this->assertContains('Sem Ciclo e sem Turma reconhecida; preencha na planilha para definir de qual colégio é a lead', $motivos);
+        $this->assertContains('Status Em Negociação sem Nome do Aluno; preencha na planilha', $motivos);
+        $this->assertContains('Status Em Negociação sem Turma reconhecida; preencha na planilha', $motivos);
+        $this->assertContains('Status Agendado sem Data Agendamento; preencha na planilha', $motivos);
+        $this->assertCount(4, $motivos);
     }
 
     public function test_a_lead_still_in_the_other_unit_is_not_duplicated(): void
@@ -190,7 +210,7 @@ class SharedSheetCyclesTest extends TestCase
     }
 
     /**
-     * @param  list<array{0: string, 1: string, 2: string, 3: string}>  $students
+     * @param  list<array{0: string, 1: string, 2: string, 3: string, 4?: string}>  $students
      */
     private function spreadsheet(array $students): string
     {
@@ -203,8 +223,10 @@ class SharedSheetCyclesTest extends TestCase
         ];
         $rows = [$headers];
 
-        foreach ($students as [$student, $phone, $cycle, $series]) {
+        foreach ($students as $entry) {
+            [$student, $phone, $cycle, $series] = $entry;
             $row = array_fill_keys($headers, '');
+            $row['STATUS'] = $entry[4] ?? '';
             $row['Nome Responsável'] = 'Responsável '.$student;
             $row['Celular 1 Responsável (Mãe)'] = $phone;
             $row['Nome do Aluno'] = $student;

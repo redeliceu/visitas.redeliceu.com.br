@@ -293,6 +293,12 @@ class LegacyLeadImportService
                     $cycleId = $row['fields']['ciclo_id'] ?? $cycles->fromSeries($row['serie_name']);
 
                     if ($cycleId === null) {
+                        // Ciclo e Turma só são exigidos com STATUS "Em Negociação"; nos demais
+                        // a linha não entra, mas também não vira pendência.
+                        if (! $this->isStatus($row, 'Em Negociação')) {
+                            continue;
+                        }
+
                         $motivo = 'sem Ciclo e sem Turma reconhecida; preencha na planilha para definir de qual colégio é a lead.';
                         $result['failed_rows'][] = "Linha {$row['row_number']}: {$motivo}";
                         $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields'], $row['status_name']);
@@ -499,6 +505,12 @@ class LegacyLeadImportService
                         $result[$counter]++;
                     }
                     DB::commit();
+
+                    // A linha entrou, mas falta o que a equipe precisa preencher na planilha.
+                    foreach ($this->missingData($row) as $motivo) {
+                        $result['failed_rows'][] = "Linha {$row['row_number']}: {$motivo}";
+                        $result['failed_details'][] = $this->failureDetail($row['row_number'], $motivo, $row['fields'], $row['status_name']);
+                    }
                 } catch (QueryException $exception) {
                     DB::rollBack();
                     [$result, $sellers, $phoneIndex, $emailIndex, $phoneContactIndex, $emailContactIndex] = $snapshot;
@@ -792,6 +804,46 @@ class LegacyLeadImportService
             'phoneContact' => $phoneContact,
             'emailContact' => $emailContact,
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function isStatus(array $row, string $status): bool
+    {
+        return $this->normalizeLabel((string) ($row['status_name'] ?? '')) === $this->normalizeLabel($status);
+    }
+
+    /**
+     * Pendências de preenchimento da linha: Nome do Aluno, Ciclo e Turma só são
+     * obrigatórios com STATUS "Em Negociação"; "Agendado" exige Data Agendamento.
+     *
+     * @param  array<string, mixed>  $row
+     * @return list<string>
+     */
+    private function missingData(array $row): array
+    {
+        $missing = [];
+
+        if ($this->isStatus($row, 'Em Negociação')) {
+            if (($row['student_name'] ?? '') === '') {
+                $missing[] = 'status Em Negociação sem Nome do Aluno; preencha na planilha.';
+            }
+
+            if (! isset($row['fields']['ciclo_id'])) {
+                $missing[] = 'status Em Negociação sem Ciclo; preencha na planilha.';
+            }
+
+            if (! isset($row['fields']['serie_id'])) {
+                $missing[] = 'status Em Negociação sem Turma reconhecida; preencha na planilha.';
+            }
+        }
+
+        if ($this->isStatus($row, 'Agendado') && $row['appointment_date'] === null) {
+            $missing[] = 'status Agendado sem Data Agendamento; preencha na planilha.';
+        }
+
+        return $missing;
     }
 
     /**
