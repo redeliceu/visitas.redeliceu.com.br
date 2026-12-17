@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useState } from 'react';
 import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
+import FamilyDrawer from '@/components/visitas/FamilyDrawer';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
 import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
 import StatusPill from '@/components/visitas/StatusPill';
@@ -77,6 +78,9 @@ export default function Appointments({
 }: Props) {
     const [editing, setEditing] = useState<Appointment | null>(null);
     const [modalOpen, setModalOpen] = useState(false);
+    // Fase 2: ficha da família aberta pela linha.
+    const [fichaLeadId, setFichaLeadId] = useState<number | null>(null);
+    const isSeller = auth.user?.role === 'atendimento';
     const form = useForm<AppointmentData>(
         emptyAppointment(selectedUnitId, units),
     );
@@ -273,6 +277,25 @@ export default function Appointments({
                                                 />
                                             </td>
                                             <td>
+                                                {appointment.lead_id !==
+                                                    null && (
+                                                    <button
+                                                        aria-label="Abrir ficha da família"
+                                                        className="btn btn-secondary es-icon-action"
+                                                        onClick={() =>
+                                                            setFichaLeadId(
+                                                                appointment.lead_id,
+                                                            )
+                                                        }
+                                                        title="Abrir ficha da família"
+                                                        type="button"
+                                                    >
+                                                        <i
+                                                            className="fas fa-address-card"
+                                                            aria-hidden="true"
+                                                        />
+                                                    </button>
+                                                )}{' '}
                                                 <button
                                                     aria-label="Editar agendamento"
                                                     className="btn btn-secondary es-icon-action"
@@ -505,6 +528,13 @@ export default function Appointments({
                         />
                     </Field>
                 </RecordModal>
+            )}
+            {fichaLeadId !== null && (
+                <FamilyDrawer
+                    isSeller={isSeller}
+                    leadId={fichaLeadId}
+                    onClose={() => setFichaLeadId(null)}
+                />
             )}
         </VisitLayout>
     );

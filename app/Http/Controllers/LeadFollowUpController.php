@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Lead;
 use App\Models\LeadFollowUp;
 use App\Models\LeadHistory;
+use App\Models\LeadStatus;
 use App\Models\User;
 use App\Support\LeadAssignment;
 use App\Support\SellerScope;
@@ -28,8 +29,10 @@ class LeadFollowUpController extends Controller
         abort_unless($user instanceof User, 401);
         $this->sellerScope->ensureCanAccessLead($user, $lead);
         $data = $this->validated($request);
+        // Ficha da família: o 1º contato registrado tira a lead de "Novo".
+        $advance = $request->boolean('marcar_em_contato');
 
-        DB::transaction(function () use ($lead, $data, $user): void {
+        DB::transaction(function () use ($lead, $data, $user, $advance): void {
             $lockedLead = Lead::query()->lockForUpdate()->findOrFail($lead->id);
 
             // A seller writing on a queue lead takes ownership of it (D-022).
@@ -50,6 +53,10 @@ class LeadFollowUpController extends Controller
             ]);
 
             $this->syncLeadReturn($lockedLead, $data['proximo_retorno'] ?? null, $user);
+
+            if ($advance) {
+                $this->moveOutOfNew($lockedLead->fresh() ?? $lockedLead);
+            }
         });
 
         return back()->with('success', 'Follow-up registrado.');
@@ -90,6 +97,19 @@ class LeadFollowUpController extends Controller
         $lead = Lead::query()->findOrFail($followUp->lead_id);
         $this->sellerScope->ensureCanAccessLead($user, $lead);
         abort_unless($followUp->canBeManagedBy($user), 403);
+    }
+
+    /**
+     * Lead em "Novo" passa para "Atendendo" ao ter o 1º contato registrado.
+     */
+    private function moveOutOfNew(Lead $lead): void
+    {
+        $statuses = LeadStatus::query()->whereIn('nome', ['Novo', 'Atendendo'])->pluck('id', 'nome');
+
+        if ($statuses->has('Atendendo') && $lead->status_id === $statuses->get('Novo')) {
+            // O histórico de situação é gravado pelo próprio modelo.
+            $lead->update(['status_id' => $statuses->get('Atendendo')]);
+        }
     }
 
     /**
