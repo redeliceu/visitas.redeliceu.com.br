@@ -4,6 +4,7 @@ import { useState } from 'react';
 import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
+import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
 import StatusPill from '@/components/visitas/StatusPill';
 import VisitLayout from '@/components/visitas/VisitLayout';
 import type { Auth } from '@/types/auth';
@@ -113,6 +114,9 @@ export default function Visits({
     const [assigningClass, setAssigningClass] = useState(false);
     const [modalOpen, setModalOpen] = useState(false);
     const form = useForm<VisitData>(emptyVisit(selectedUnitId, units));
+    // D-064: excluir é só de gestor e master.
+    const canDelete = auth.user?.role !== 'atendimento';
+    const sheetSync = useSheetSync(form.data.unidade_id);
     const statusForm = useForm<StatusData>({
         status: '',
         vendedor_id: '',
@@ -446,27 +450,31 @@ export default function Visits({
                                                     aria-hidden="true"
                                                 />
                                             </button>{' '}
-                                            <button
-                                                aria-label="Excluir visita"
-                                                className="btn btn-delete es-icon-action"
-                                                disabled={
-                                                    visit.matriculas.length > 0
-                                                }
-                                                onClick={() =>
-                                                    removeVisit(visit)
-                                                }
-                                                title={
-                                                    visit.matriculas.length > 0
-                                                        ? 'Visita com histórico de matrícula'
-                                                        : 'Excluir visita'
-                                                }
-                                                type="button"
-                                            >
-                                                <i
-                                                    className="fas fa-trash"
-                                                    aria-hidden="true"
-                                                />
-                                            </button>
+                                            {canDelete && (
+                                                <button
+                                                    aria-label="Excluir visita"
+                                                    className="btn btn-delete es-icon-action"
+                                                    disabled={
+                                                        visit.matriculas
+                                                            .length > 0
+                                                    }
+                                                    onClick={() =>
+                                                        removeVisit(visit)
+                                                    }
+                                                    title={
+                                                        visit.matriculas
+                                                            .length > 0
+                                                            ? 'Visita com histórico de matrícula'
+                                                            : 'Excluir visita'
+                                                    }
+                                                    type="button"
+                                                >
+                                                    <i
+                                                        className="fas fa-trash"
+                                                        aria-hidden="true"
+                                                    />
+                                                </button>
+                                            )}
                                         </td>
                                     </tr>
                                 ))}
@@ -499,6 +507,7 @@ export default function Visits({
                     processing={form.processing}
                     title={editing ? 'Editar visita' : 'Nova visita'}
                 >
+                    {sheetSync && <SheetNotice />}
                     <Field error={form.errors.unidade_id} label="Unidade">
                         <select
                             disabled={editing !== null}
@@ -514,7 +523,11 @@ export default function Visits({
                             ))}
                         </select>
                     </Field>
-                    <Field error={form.errors.vendedor_id} label="Vendedor">
+                    <Field
+                        error={form.errors.vendedor_id}
+                        fromSheet={sheetSync}
+                        label="Vendedor"
+                    >
                         <select
                             onChange={(event) =>
                                 form.setData('vendedor_id', event.target.value)
@@ -535,7 +548,11 @@ export default function Visits({
                                 ))}
                         </select>
                     </Field>
-                    <Field error={form.errors.data} label="Data">
+                    <Field
+                        error={form.errors.data}
+                        fromSheet={sheetSync}
+                        label="Data"
+                    >
                         <input
                             onChange={(event) =>
                                 form.setData('data', event.target.value)

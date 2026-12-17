@@ -60,6 +60,54 @@ class SellerPanelService
     }
 
     /**
+     * Pendências por unidade para o seletor do topo (D-061): leads da fila sem
+     * vendedor, retornos vencidos do vendedor e agendamentos dele para hoje.
+     * Só faz sentido para vendedor com mais de uma unidade; senão, vazio.
+     *
+     * @return array<int, int> unidade_id => total
+     */
+    public function pendingByUnit(User $user): array
+    {
+        if (! $this->sellerScope->applies($user)) {
+            return [];
+        }
+
+        $unitIds = $this->unitAccess->availableUnits($user)->modelKeys();
+
+        if (count($unitIds) < 2) {
+            return [];
+        }
+
+        $today = CarbonImmutable::today()->toDateString();
+        $sellerIds = $this->sellerScope->sellerIds($user);
+        $totals = array_fill_keys(array_map('intval', $unitIds), 0);
+        $add = function (Builder $query) use (&$totals): void {
+            $query->selectRaw('unidade_id, COUNT(*) as total')
+                ->groupBy('unidade_id')
+                ->toBase()
+                ->get()
+                ->each(function (object $row) use (&$totals): void {
+                    $unit = (int) $row->unidade_id;
+                    $totals[$unit] = ($totals[$unit] ?? 0) + (int) $row->total;
+                });
+        };
+
+        $add(Lead::query()->whereIn('unidade_id', $unitIds)->whereNull('vendedor_id'));
+        $add(Lead::query()
+            ->whereIn('unidade_id', $unitIds)
+            ->whereIn('vendedor_id', $sellerIds)
+            ->whereIn('status_id', LeadStatus::query()->select('id')->whereIn('nome', self::FOLLOW_UP_STATUSES))
+            ->whereDate('retorno_data', '<', $today));
+        $add(Agendamento::query()
+            ->whereIn('unidade_id', $unitIds)
+            ->whereIn('vendedor_id', $sellerIds)
+            ->where('status', 'Agendado')
+            ->whereDate('data', $today));
+
+        return $totals;
+    }
+
+    /**
      * @param  list<int>  $sellerIds
      * @param  list<int>  $unitIds
      * @return array{appointments: array<int, array<string, mixed>>, visits: array<int, array<string, mixed>>}

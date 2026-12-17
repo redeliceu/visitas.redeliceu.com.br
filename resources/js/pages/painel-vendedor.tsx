@@ -959,9 +959,6 @@ export default function SellerPanel({
                             </dd>
                         </div>
                     </dl>
-                    <a className="sp-link" href="/painel-vendas">
-                        Ver painel de vendas
-                    </a>
                 </section>
             </div>
         </VisitLayout>

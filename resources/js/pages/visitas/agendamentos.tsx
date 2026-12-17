@@ -4,6 +4,7 @@ import { useState } from 'react';
 import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
+import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
 import StatusPill from '@/components/visitas/StatusPill';
 import VisitLayout from '@/components/visitas/VisitLayout';
 import type { Auth } from '@/types/auth';
@@ -79,6 +80,9 @@ export default function Appointments({
     const form = useForm<AppointmentData>(
         emptyAppointment(selectedUnitId, units),
     );
+    // D-064: excluir é só de gestor e master.
+    const canDelete = auth.user?.role !== 'atendimento';
+    const sheetSync = useSheetSync(form.data.unidade_id);
 
     function openAppointment(appointment: Appointment | null = null) {
         setEditing(appointment);
@@ -318,31 +322,33 @@ export default function Appointments({
                                                         aria-hidden="true"
                                                     />
                                                 </button>{' '}
-                                                <button
-                                                    aria-label="Excluir agendamento"
-                                                    className="btn btn-delete es-icon-action"
-                                                    disabled={
-                                                        appointment.visita_id !==
-                                                        null
-                                                    }
-                                                    onClick={() =>
-                                                        removeAppointment(
-                                                            appointment,
-                                                        )
-                                                    }
-                                                    title={
-                                                        appointment.visita_id !==
-                                                        null
-                                                            ? 'Agendamento vinculado a uma visita'
-                                                            : 'Excluir agendamento'
-                                                    }
-                                                    type="button"
-                                                >
-                                                    <i
-                                                        className="fas fa-trash"
-                                                        aria-hidden="true"
-                                                    />
-                                                </button>
+                                                {canDelete && (
+                                                    <button
+                                                        aria-label="Excluir agendamento"
+                                                        className="btn btn-delete es-icon-action"
+                                                        disabled={
+                                                            appointment.visita_id !==
+                                                            null
+                                                        }
+                                                        onClick={() =>
+                                                            removeAppointment(
+                                                                appointment,
+                                                            )
+                                                        }
+                                                        title={
+                                                            appointment.visita_id !==
+                                                            null
+                                                                ? 'Agendamento vinculado a uma visita'
+                                                                : 'Excluir agendamento'
+                                                        }
+                                                        type="button"
+                                                    >
+                                                        <i
+                                                            className="fas fa-trash"
+                                                            aria-hidden="true"
+                                                        />
+                                                    </button>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}
@@ -375,6 +381,7 @@ export default function Appointments({
                     processing={form.processing}
                     title={editing ? 'Editar agendamento' : 'Novo agendamento'}
                 >
+                    {sheetSync && <SheetNotice />}
                     <Field error={form.errors.unidade_id} label="Unidade">
                         <select
                             disabled={editing?.lead_id != null}
@@ -390,7 +397,11 @@ export default function Appointments({
                             ))}
                         </select>
                     </Field>
-                    <Field error={form.errors.vendedor_id} label="Vendedor">
+                    <Field
+                        error={form.errors.vendedor_id}
+                        fromSheet={sheetSync}
+                        label="Vendedor"
+                    >
                         <select
                             onChange={(event) =>
                                 form.setData('vendedor_id', event.target.value)
@@ -411,7 +422,11 @@ export default function Appointments({
                                 ))}
                         </select>
                     </Field>
-                    <Field error={form.errors.data} label="Data">
+                    <Field
+                        error={form.errors.data}
+                        fromSheet={sheetSync}
+                        label="Data"
+                    >
                         <input
                             onChange={(event) =>
                                 form.setData('data', event.target.value)
@@ -421,7 +436,11 @@ export default function Appointments({
                             value={form.data.data}
                         />
                     </Field>
-                    <Field error={form.errors.horario} label="Horário">
+                    <Field
+                        error={form.errors.horario}
+                        fromSheet={sheetSync}
+                        label="Horário"
+                    >
                         <input
                             onChange={(event) =>
                                 form.setData('horario', event.target.value)
@@ -459,7 +478,11 @@ export default function Appointments({
                             value={form.data.telefone}
                         />
                     </Field>
-                    <Field error={form.errors.status} label="Status">
+                    <Field
+                        error={form.errors.status}
+                        fromSheet={sheetSync}
+                        label="Status"
+                    >
                         <select
                             onChange={(event) =>
                                 form.setData('status', event.target.value)

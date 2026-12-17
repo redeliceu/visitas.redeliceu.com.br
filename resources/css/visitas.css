@@ -1,3 +1,32 @@
+/* D-060: campos sobrescritos pela sincronização da planilha. */
+.field-label-row {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.sheet-badge {
+    border-radius: 5px;
+    background: #fff3d6;
+    color: #76500b;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    white-space: nowrap;
+}
+
+.sheet-notice {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid #f0d9a8;
+    border-radius: 8px;
+    background: #fff9eb;
+    color: #76500b;
+    font-size: 0.8rem;
+}
+
 .field-error {
     color: #b42332;
     font-size: 0.75rem;

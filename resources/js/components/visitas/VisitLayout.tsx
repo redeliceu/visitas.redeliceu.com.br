@@ -38,7 +38,14 @@ const roleLabels = {
     atendimento: 'Atendimento / Vendedor',
 };
 
-const navigation = [
+// managerOnly: telas de gestão fora do menu do vendedor (D-064).
+const navigation: {
+    href: string;
+    icon: string;
+    label: string;
+    key: string;
+    managerOnly?: boolean;
+}[] = [
     { href: '/', icon: 'fa-chart-line', label: 'Dashboard', key: 'home' },
     { href: '/leads', icon: 'fa-address-card', label: 'Leads', key: 'leads' },
     {
@@ -53,12 +60,14 @@ const navigation = [
         icon: 'fa-users',
         label: 'Vendedores',
         key: 'vendedores',
+        managerOnly: true,
     },
     {
         href: '/painel-vendas',
         icon: 'fa-chart-pie',
         label: 'Painel de Vendas',
         key: 'painel-vendas',
+        managerOnly: true,
     },
     {
         href: '/turmas',
@@ -83,6 +92,7 @@ const navigation = [
         icon: 'fa-file-csv',
         label: 'Relatórios',
         key: 'relatorios',
+        managerOnly: true,
     },
     {
         href: '/planilha/pendencias',
@@ -108,6 +118,7 @@ export default function VisitLayout({
     const page = usePage<{
         errors?: Record<string, string>;
         flash?: { success?: string | null; warning?: string | null };
+        unitPendings?: Record<string, number> | null;
     }>();
     const user = auth.user;
     const firstError = Object.values(page.props.errors ?? {})[0];
@@ -119,6 +130,20 @@ export default function VisitLayout({
     // Na prévia, menu e cabeçalho ficam como os do gestor.
     const role = managerView ? 'gestor' : user.role;
     const unitName = units.find((unit) => unit.id === selectedUnitId)?.nome;
+    // D-061: o vendedor trabalha uma unidade por vez e vê as pendências das outras.
+    const isSeller = role === 'atendimento';
+    const unitPendings = page.props.unitPendings ?? {};
+    const menu = navigation.filter((item) => !(isSeller && item.managerOnly));
+
+    function unitLabel(unit: Unit) {
+        const pending = unitPendings[String(unit.id)] ?? 0;
+
+        if (!isSeller || unit.id === selectedUnitId || pending === 0) {
+            return unit.nome;
+        }
+
+        return `${unit.nome} · ${pending} ${pending === 1 ? 'pendente' : 'pendentes'}`;
+    }
 
     // Na prévia, o menu continua filtrado na escola.
     function menuHref(href: string) {
@@ -159,7 +184,7 @@ export default function VisitLayout({
                         </p>
                     </div>
                     <ul className="nav-menu">
-                        {navigation.map((item) => (
+                        {menu.map((item) => (
                             <li key={item.key}>
                                 <a
                                     className={`nav-item${active === item.key ? ' active' : ''}`}
@@ -275,14 +300,14 @@ export default function VisitLayout({
                                             Todas as unidades
                                         </option>
                                     )}
-                                    {role !== 'master' && units.length > 1 && (
+                                    {role === 'gestor' && units.length > 1 && (
                                         <option value="">
                                             Todas as unidades vinculadas
                                         </option>
                                     )}
                                     {units.map((unit) => (
                                         <option key={unit.id} value={unit.id}>
-                                            {unit.nome}
+                                            {unitLabel(unit)}
                                         </option>
                                     ))}
                                 </select>

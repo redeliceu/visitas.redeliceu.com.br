@@ -53,6 +53,11 @@ class SellerPerformanceTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2026-10-22 11:00:00'));
         $lead->update(['status_id' => $enrolledStatus->id]);
 
+        // D-064: o Painel de Vendas é do gestor e do master.
+        $manager = User::factory()->create(['role' => User::ROLE_GESTOR]);
+        $manager->unidades()->attach($unit);
+        $this->actingAs($manager);
+
         $this->get(route('painel-vendas', ['snapshot_date' => '2026-10-19']))
             ->assertSessionHasErrors('snapshot_date');
 
@@ -87,7 +92,7 @@ class SellerPerformanceTest extends TestCase
         ]);
     }
 
-    public function test_attendance_user_sees_only_own_seller_performance_and_lead_statuses(): void
+    public function test_attendance_user_cannot_open_sales_panel_or_sellers_list(): void
     {
         $unit = Unidade::query()->create(['nome' => 'Unidade Norte']);
         $user = User::factory()->create(['role' => User::ROLE_ATENDIMENTO]);
@@ -117,23 +122,21 @@ class SellerPerformanceTest extends TestCase
             'data' => now()->toDateString(),
         ]);
 
+        // D-064: telas de gestão saíram da área do vendedor; o próprio
+        // desempenho fica no painel do vendedor.
         $this->actingAs($user)
             ->get(route('painel-vendas'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('painel-vendas')
-                ->where('metrics.leads', 1)
-                ->has('sellers', 1)
-                ->where('sellers.0.id', $ownSeller->id)
-                ->where("sellers.0.status_counts.{$followUpStatus->id}", 1)
-                ->where("sellers.0.status_counts.{$newStatus->id}", 0));
+            ->assertForbidden();
 
         $this->actingAs($user)
             ->get(route('vendedores.index'))
+            ->assertForbidden();
+
+        $this->actingAs($user)
+            ->get(route('home'))
             ->assertInertia(fn (Assert $page) => $page
-                ->component('vendedores/index')
-                ->has('sellers', 1)
-                ->where('sellers.0.user_id', $user->id));
+                ->component('painel-vendedor')
+                ->where('performance.leads', 1));
     }
 
     public function test_manager_can_view_sellers_and_funnels_only_for_assigned_unit(): void

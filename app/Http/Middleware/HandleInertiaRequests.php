@@ -2,6 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Unidade;
+use App\Models\User;
+use App\Support\SellerPanelService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -51,6 +54,21 @@ class HandleInertiaRequests extends Middleware
                         : $user->unidades()->where('unidades.ativo', true)->get(['unidades.id', 'nome']),
                 ] : null,
             ],
+            // D-061: pendências das unidades do vendedor, mostradas no seletor.
+            'unitPendings' => fn () => $user instanceof User
+                ? app(SellerPanelService::class)->pendingByUnit($user)
+                : [],
+            // D-060: unidades cujas planilhas sobrescrevem campos na sincronização.
+            'sheetUnitIds' => fn () => $user instanceof User && config('services.google_sheets.import_enabled')
+                ? Unidade::query()
+                    ->where('ativo', true)
+                    ->whereNotNull('planilha_google_id')
+                    ->where('planilha_google_id', '!=', '')
+                    ->pluck('id')
+                    ->map(fn ($id): int => (int) $id)
+                    ->values()
+                    ->all()
+                : [],
             'flash' => [
                 'importReport' => fn () => $request->session()->get('import_report'),
                 'success' => fn () => $request->session()->get('success'),
