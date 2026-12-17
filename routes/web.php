@@ -29,9 +29,6 @@ Route::middleware('guest')->group(function () {
 Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/', DashboardController::class)->name('home');
     Route::get('/campanhas', [CampanhaController::class, 'index'])->name('campanhas.index');
-    Route::get('/relatorios', [RelatorioController::class, 'index'])->name('relatorios.index');
-    Route::get('/relatorios/csv', [RelatorioController::class, 'csv'])->name('relatorios.csv');
-    Route::get('/relatorios/pdf', [RelatorioController::class, 'pdf'])->name('relatorios.pdf');
     Route::get('/profile', [AccountController::class, 'edit'])->name('profile.edit');
     Route::put('/profile', [AccountController::class, 'update'])->name('profile.update');
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
@@ -48,7 +45,6 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/agendamentos', [AgendamentoController::class, 'store'])->name('agendamentos.store');
     Route::put('/agendamentos/{agendamento}', [AgendamentoController::class, 'update'])->name('agendamentos.update');
     Route::post('/agendamentos/{agendamento}/convert', [AgendamentoController::class, 'convert'])->name('agendamentos.convert');
-    Route::delete('/agendamentos/{agendamento}', [AgendamentoController::class, 'destroy'])->name('agendamentos.destroy');
     Route::get('/visitas', [VisitaController::class, 'index'])->name('visitas.index');
     Route::post('/visitas', [VisitaController::class, 'store'])->name('visitas.store');
     Route::put('/visitas/{visita}', [VisitaController::class, 'update'])->name('visitas.update');
@@ -56,11 +52,8 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/visitas/{visita}/matriculas', [VisitaController::class, 'enroll'])->name('visitas.enroll');
     Route::patch('/visitas/{visita}/matriculas/turma', [VisitaController::class, 'assignClass'])->name('visitas.enrollments.assign-class');
     Route::post('/visitas/{visita}/matriculas/cancel', [VisitaController::class, 'cancelEnrollment'])->name('visitas.enrollments.cancel');
-    Route::delete('/visitas/{visita}', [VisitaController::class, 'destroy'])->name('visitas.destroy');
     Route::get('/turmas', [TurmaController::class, 'index'])->name('turmas.index');
     Route::get('/turmas/{turma}', [TurmaController::class, 'show'])->name('turmas.show');
-    Route::get('/vendedores', [VendedorController::class, 'index'])->name('vendedores.index');
-    Route::get('/painel-vendas', [VendedorController::class, 'sales'])->name('painel-vendas');
     Route::get('/planilha/pendencias', [PlanilhaPendenciaController::class, 'index'])->name('planilha.pendencias');
     Route::get('/desafios', [DesafioController::class, 'index'])->name('desafios.index');
     Route::get('/desafios/{desafio}', [DesafioController::class, 'show'])->whereNumber('desafio')->name('desafios.show');
@@ -73,6 +66,14 @@ Route::middleware(['auth', 'active'])->group(function () {
         ->name('desafios.reacoes.store');
 
     Route::middleware('role:master,gestor')->group(function () {
+        // Fase 1 do vendedor (D-064): telas de gestão e exclusão só para gestor e master.
+        Route::get('/relatorios', [RelatorioController::class, 'index'])->name('relatorios.index');
+        Route::get('/relatorios/csv', [RelatorioController::class, 'csv'])->name('relatorios.csv');
+        Route::get('/relatorios/pdf', [RelatorioController::class, 'pdf'])->name('relatorios.pdf');
+        Route::delete('/agendamentos/{agendamento}', [AgendamentoController::class, 'destroy'])->name('agendamentos.destroy');
+        Route::delete('/visitas/{visita}', [VisitaController::class, 'destroy'])->name('visitas.destroy');
+        Route::get('/vendedores', [VendedorController::class, 'index'])->name('vendedores.index');
+        Route::get('/painel-vendas', [VendedorController::class, 'sales'])->name('painel-vendas');
         Route::get('/painel-gestor', ManagerPanelController::class)->name('painel-gestor');
         Route::get('/planilha/pendencias/pdf', [PlanilhaPendenciaController::class, 'pdf'])->name('planilha.pendencias.pdf');
         Route::post('/planilha/sincronizar', [PlanilhaPendenciaController::class, 'sync'])

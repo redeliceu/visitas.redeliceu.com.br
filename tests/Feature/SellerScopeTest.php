@@ -98,9 +98,10 @@ class SellerScopeTest extends TestCase
         $this->put(route('leads.update', $other), $this->leadPayload($other))->assertNotFound();
         $this->post(route('leads.schedule', $other), ['data' => '2026-12-01', 'horario' => '09:00'])->assertNotFound();
         $this->post(route('leads.transfer', $other), ['vendedor_id' => $this->aliceSeller->id])->assertNotFound();
-        $this->delete(route('agendamentos.destroy', $appointment))->assertNotFound();
+        // D-064: excluir é só de gestor e master.
+        $this->delete(route('agendamentos.destroy', $appointment))->assertForbidden();
         $this->post(route('agendamentos.convert', $appointment))->assertNotFound();
-        $this->delete(route('visitas.destroy', $visit))->assertNotFound();
+        $this->delete(route('visitas.destroy', $visit))->assertForbidden();
 
         $this->get(route('agendamentos.index'))
             ->assertInertia(fn (Assert $page) => $page->has('appointments', 0));
@@ -224,14 +225,13 @@ class SellerScopeTest extends TestCase
         MetaVendedor::query()->create(['campanha_id' => $campaign->id, 'vendedor_id' => $this->brunoSeller->id, 'meta' => 9]);
         $today = now()->toDateString();
 
+        // D-064: Relatórios são do gestor e do master.
         $this->actingAs($this->alice)
             ->get(route('relatorios.index', ['inicio' => $today, 'fim' => $today]))
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('report.all.leads', 1)
-                ->has('report.bySeller', 1)
-                ->where('report.bySeller.0.seller_id', $this->aliceSeller->id));
+            ->assertForbidden();
 
-        $this->get(route('relatorios.csv', ['vendedor_id' => $this->brunoSeller->id]))->assertNotFound();
+        $this->get(route('relatorios.csv', ['vendedor_id' => $this->brunoSeller->id]))->assertForbidden();
+        $this->get(route('relatorios.pdf'))->assertForbidden();
 
         $this->get(route('campanhas.index'))
             ->assertInertia(fn (Assert $page) => $page

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
+import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
 import StatusPill from '@/components/visitas/StatusPill';
 import VisitLayout from '@/components/visitas/VisitLayout';
 import type { Auth } from '@/types/auth';
@@ -211,6 +212,10 @@ export default function Leads({
     const [openActionsId, setOpenActionsId] = useState<number | null>(null);
     const leadForm = useForm<LeadData>(emptyLead);
     const scheduleForm = useForm({ data: '', horario: '' });
+    // D-061/D-060: unidade travada para o vendedor e campos da planilha marcados.
+    const isSeller = auth.user?.role === 'atendimento';
+    const leadSheetSync = useSheetSync(leadForm.data.unidade_id);
+    const scheduleSheetSync = useSheetSync(scheduling?.unidade_id);
 
     // Deep link from the seller panel: /leads?lead=ID&acao=editar|agendar|detalhes
     useEffect(() => {
@@ -1294,6 +1299,7 @@ export default function Leads({
                                 Funil e acompanhamento
                             </button>
                         </div>
+                        {leadSheetSync && <SheetNotice />}
                         {leadEditTab === 'contato' && (
                             <div
                                 aria-labelledby="lead-edit-tab-contato"
@@ -1324,6 +1330,8 @@ export default function Leads({
                                                     : '',
                                             }));
                                         }}
+                                        // D-061: o vendedor cadastra na unidade aberta.
+                                        disabled={isSeller}
                                         value={leadForm.data.unidade_id}
                                     >
                                         {units.map((unit) => (
@@ -1338,6 +1346,7 @@ export default function Leads({
                                 </Field>
                                 <Field
                                     error={leadForm.errors.vendedor_id}
+                                    fromSheet={leadSheetSync}
                                     label="Vendedor"
                                 >
                                     <select
@@ -1609,6 +1618,7 @@ export default function Leads({
                             >
                                 <Field
                                     error={leadForm.errors.status_id}
+                                    fromSheet={leadSheetSync}
                                     label="Status"
                                 >
                                     <select
@@ -1647,6 +1657,7 @@ export default function Leads({
                                 </Field>
                                 <Field
                                     error={leadForm.errors.data_matricula}
+                                    fromSheet={leadSheetSync}
                                     label="Data de matrícula"
                                 >
                                     <input
@@ -1764,7 +1775,11 @@ export default function Leads({
                     submitLabel="Agendar"
                     title={`Agendar visita: ${scheduling.responsavel ?? ''}`}
                 >
-                    <Field error={scheduleForm.errors.data} label="Data">
+                    <Field
+                        error={scheduleForm.errors.data}
+                        fromSheet={scheduleSheetSync}
+                        label="Data"
+                    >
                         <input
                             onChange={(event) =>
                                 scheduleForm.setData('data', event.target.value)
@@ -1774,7 +1789,11 @@ export default function Leads({
                             value={scheduleForm.data.data}
                         />
                     </Field>
-                    <Field error={scheduleForm.errors.horario} label="Horário">
+                    <Field
+                        error={scheduleForm.errors.horario}
+                        fromSheet={scheduleSheetSync}
+                        label="Horário"
+                    >
                         <input
                             onChange={(event) =>
                                 scheduleForm.setData(

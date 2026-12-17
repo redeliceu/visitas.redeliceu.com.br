@@ -1,4 +1,5 @@
 import type { FormEvent, ReactNode } from 'react';
+import { SheetBadge } from '@/components/visitas/SheetSync';
 
 type Props = {
     title: string;
@@ -15,15 +16,25 @@ type Props = {
 export function Field({
     label,
     error,
+    fromSheet = false,
     children,
 }: {
     label: string;
     error?: string;
+    /** Campo sobrescrito pela sincronização da planilha (D-060). */
+    fromSheet?: boolean;
     children: ReactNode;
 }) {
     return (
         <label>
-            {label}
+            {fromSheet ? (
+                <span className="field-label-row">
+                    {label}
+                    <SheetBadge />
+                </span>
+            ) : (
+                label
+            )}
             {children}
             {error && <span className="field-error">{error}</span>}
         </label>
