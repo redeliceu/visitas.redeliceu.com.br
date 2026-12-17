@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Unidade;
 use App\Models\User;
+use App\Support\EnrollmentCheckService;
 use App\Support\SellerPanelService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -55,6 +56,10 @@ class HandleInertiaRequests extends Middleware
                 ] : null,
             ],
             // D-061: pendências das unidades do vendedor, mostradas no seletor.
+            // D-065: matrículas aguardando conferência no Sponte (contador do menu).
+            'enrollmentChecks' => fn () => $user instanceof User
+                ? app(EnrollmentCheckService::class)->openCount($user)
+                : 0,
             'unitPendings' => fn () => $user instanceof User
                 ? app(SellerPanelService::class)->pendingByUnit($user)
                 : [],
