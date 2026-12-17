@@ -486,9 +486,11 @@ class DesafioController extends Controller
     /**
      * Vendedores com mais matrículas na semana (segunda até agora) e a sequência
      * de dias seguidos com matrícula (domingo não quebra a sequência).
+     * A posição vem só do total da semana; quem empata divide a posição. A
+     * sequência é à parte e não muda a posição.
      *
      * @param  list<int>  $ownUnits
-     * @return list<array{vendedor_id: int, nome: string, unidade: string, matriculas: int|null, percentual: int, sequencia: int}>
+     * @return list<array{vendedor_id: int, nome: string, unidade: string, posicao: int, empate: bool, matriculas: int|null, percentual: int, sequencia: int, ultima_matricula: string|null}>
      */
     private function weeklyCrew(CarbonImmutable $now, bool $numbers, array $ownUnits): array
     {
@@ -503,8 +505,15 @@ class DesafioController extends Controller
             ->filter(fn (array $record): bool => $record['vendedor_id'] !== null);
 
         $week = $records->filter(fn (array $record): bool => $record['em'] >= $weekStart->toIso8601String());
-        $ranking = $week->countBy(fn (array $record): int => (int) $record['vendedor_id'])->sortDesc()->take(4);
-        $sellers = Vendedor::query()->with('unidade:id,nome')->findMany($ranking->keys()->all())->keyBy('id');
+        $totals = $week->countBy(fn (array $record): int => (int) $record['vendedor_id']);
+        $sellers = Vendedor::query()->with('unidade:id,nome')->findMany($totals->keys()->all())->keyBy('id');
+        // Mais matrículas primeiro; no empate, ordem alfabética (estável).
+        $name = fn (int $id): string => mb_strtolower((string) $sellers->get($id)?->nome);
+        $ranking = $totals
+            ->keys()
+            ->sort(fn (int $a, int $b): int => [$totals->get($b), $name($a)] <=> [$totals->get($a), $name($b)])
+            ->take(4)
+            ->mapWithKeys(fn (int $id): array => [$id => (int) $totals->get($id)]);
 
         $best = max(1, (int) $ranking->max());
         $crew = [];
@@ -535,9 +544,13 @@ class DesafioController extends Controller
                 'vendedor_id' => $sellerId,
                 'nome' => $seller->nome ?? 'Vendedor',
                 'unidade' => $seller?->unidade->nome ?? '',
+                // Competição: 1º, 2º, 2º, 4º.
+                'posicao' => 1 + $totals->filter(fn (int $value): bool => $value > $total)->count(),
+                'empate' => $totals->filter(fn (int $value): bool => $value === $total)->count() > 1,
                 'matriculas' => $numbers || in_array((int) $seller?->unidade_id, $ownUnits, true) ? $total : null,
                 'percentual' => (int) round($total * 100 / $best),
                 'sequencia' => $streak,
+                'ultima_matricula' => $days->keys()->sort()->last(),
             ];
         }
 

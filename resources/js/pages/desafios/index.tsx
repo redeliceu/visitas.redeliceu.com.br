@@ -71,6 +71,9 @@ type CrewMember = {
     /** Em relação ao primeiro da semana. */
     percentual: number;
     sequencia: number;
+    posicao: number;
+    empate: boolean;
+    ultima_matricula: string | null;
 };
 type Props = {
     auth: Auth;
@@ -843,6 +846,25 @@ function PrizeCard({ challenge }: { challenge: Challenge | null }) {
     );
 }
 
+/** Texto da sequência de dias seguidos com matrícula. */
+function streakLabel(member: CrewMember): string {
+    if (member.sequencia >= 2) {
+        return `${member.sequencia} dias seguidos com matrícula`;
+    }
+
+    if (member.sequencia === 1) {
+        return '1 dia com matrícula (sequência começando)';
+    }
+
+    if (member.ultima_matricula) {
+        const [, month, day] = member.ultima_matricula.split('-');
+
+        return `Sem sequência agora · última matrícula em ${day}/${month}`;
+    }
+
+    return 'Sem sequência agora';
+}
+
 export default function DesafiosIndex({
     auth,
     units,
@@ -1174,7 +1196,10 @@ export default function DesafiosIndex({
                         >
                             <div className="mm-section-head">
                                 <h2>Tripulantes da semana</h2>
-                                <span>Matrículas de segunda até agora</span>
+                                <span>
+                                    Posição: quem mais matriculou de segunda até
+                                    agora
+                                </span>
                             </div>
                             {crew.length === 0 ? (
                                 <p className="mm-empty">
@@ -1195,10 +1220,19 @@ export default function DesafiosIndex({
                                                     className="mm-crew-badge"
                                                     style={{
                                                         background:
+                                                            medalColors[
+                                                                member.posicao -
+                                                                    1
+                                                            ] ??
                                                             medalColors[index],
                                                     }}
+                                                    title={
+                                                        member.empate
+                                                            ? 'Empatado: mesmo número de matrículas na semana'
+                                                            : undefined
+                                                    }
                                                 >
-                                                    {index + 1}º
+                                                    {member.posicao}º
                                                 </span>
                                                 <span className="mm-crew-name">
                                                     <strong>
@@ -1207,6 +1241,11 @@ export default function DesafiosIndex({
                                                     <span>
                                                         {member.unidade}
                                                     </span>
+                                                    {member.empate && (
+                                                        <span className="mm-crew-tie">
+                                                            Empatado
+                                                        </span>
+                                                    )}
                                                 </span>
                                             </div>
                                             {member.matriculas !== null && (
@@ -1258,14 +1297,36 @@ export default function DesafiosIndex({
                                                         />
                                                     </motion.span>
                                                 )}
-                                                Sequência: {member.sequencia}{' '}
-                                                {member.sequencia === 1
-                                                    ? 'dia'
-                                                    : 'dias seguidos'}
+                                                {streakLabel(member)}
                                             </span>
                                         </motion.li>
                                     ))}
                                 </ol>
+                            )}
+                            {crew.length > 0 && (
+                                <dl className="mm-crew-legend">
+                                    <div>
+                                        <dt>Posição</dt>
+                                        <dd>
+                                            Número de matrículas de segunda até
+                                            agora. Quem tem o mesmo número
+                                            divide a posição.
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt>
+                                            <Emoji name="fire" size={14} /> Dias
+                                            seguidos com matrícula
+                                        </dt>
+                                        <dd>
+                                            Dias em sequência, até hoje, em que
+                                            a pessoa fez pelo menos uma
+                                            matrícula (domingo não conta). Um
+                                            dia sem matrícula zera. É um bônus
+                                            de constância e não muda a posição.
+                                        </dd>
+                                    </div>
+                                </dl>
                             )}
                         </section>
 
