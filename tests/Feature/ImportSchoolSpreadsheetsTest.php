@@ -768,6 +768,23 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         $this->assertSame([$unit => 1], Unidade::enrollmentsOnSheet([$unit], '2024-03-01', '2024-12-31'));
     }
 
+    public function test_sheet_enrollment_date_is_updated_on_every_sync_but_empty_cell_keeps_it(): void
+    {
+        LeadStatus::query()->create(['nome' => 'Matriculado']);
+        $enrolled = ['STATUS' => 'Matriculado', 'Data Matricula' => '2024-02-10'];
+
+        $this->import($this->row($enrolled));
+        $lead = Lead::query()->firstOrFail();
+        $this->assertSame('2024-02-10', $lead->data_matricula->toDateString());
+
+        $this->import($this->row([...$enrolled, 'Data Matricula' => '2024-02-20']));
+        $this->assertSame('2024-02-20', $lead->fresh()->data_matricula->toDateString());
+
+        $this->import($this->row([...$enrolled, 'Data Matricula' => '']));
+        $this->assertSame('2024-02-20', $lead->fresh()->data_matricula->toDateString());
+        $this->assertSame(1, Lead::query()->count());
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>

@@ -422,6 +422,11 @@ class LegacyLeadImportService
                         $fields = $fillOnly
                             ? $this->onlyEmptyFields($lead, $row['fields'])
                             : $row['fields'];
+                        // A data de matrícula da planilha vale a cada sincronização (D-058):
+                        // corrigi-la na planilha corrige o sistema e o placar dos Desafios.
+                        if ($fillOnly && isset($row['fields']['data_matricula'])) {
+                            $fields['data_matricula'] = $row['fields']['data_matricula'];
+                        }
                         if (isset($fields['observacoes']) && $lead->observacoes !== null) {
                             $fields['observacoes'] = implode("\n", array_values(array_unique(array_filter([
                                 ...explode("\n", $lead->observacoes),
