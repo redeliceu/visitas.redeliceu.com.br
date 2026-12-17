@@ -97,7 +97,7 @@ class SheetPendingPdf
     private function startPage(CarbonInterface $generatedAt, bool $first): void
     {
         $this->stream = $this->rectangle(0, self::HEIGHT - 66, self::WIDTH, 66, '0.035 0.29 0.55');
-        $this->stream .= $this->text('1 1 1', self::LEFT, self::HEIGHT - 38, 17, true, 'LICEU  |  Pendências da Planilha de Atendimento');
+        $this->stream .= $this->text('1 1 1', self::LEFT, self::HEIGHT - 38, 17, true, 'Rede Liceu  |  Pendências da Planilha de Atendimento');
         $this->stream .= $this->text('1 1 1', self::WIDTH - 210, self::HEIGHT - 38, 9, false, 'Gerado em '.$generatedAt->format('d/m/Y H:i'));
         $this->y = self::HEIGHT - 92;
 
