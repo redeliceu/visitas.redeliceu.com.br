@@ -768,6 +768,40 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         $this->assertSame([$unit => 1], Unidade::enrollmentsOnSheet([$unit], '2024-03-01', '2024-12-31'));
     }
 
+    public function test_sheet_enrollment_date_is_updated_on_every_sync_but_empty_cell_keeps_it(): void
+    {
+        LeadStatus::query()->create(['nome' => 'Matriculado']);
+        $enrolled = ['STATUS' => 'Matriculado', 'Data Matricula' => '2024-02-10'];
+
+        $this->import($this->row($enrolled));
+        $lead = Lead::query()->firstOrFail();
+        $this->assertSame('2024-02-10', $lead->data_matricula->toDateString());
+
+        $this->import($this->row([...$enrolled, 'Data Matricula' => '2024-02-20']));
+        $this->assertSame('2024-02-20', $lead->fresh()->data_matricula->toDateString());
+
+        $this->import($this->row([...$enrolled, 'Data Matricula' => '']));
+        $this->assertSame('2024-02-20', $lead->fresh()->data_matricula->toDateString());
+        $this->assertSame(1, Lead::query()->count());
+    }
+
+    public function test_sheet_status_enrolled_promotes_existing_lead_but_never_demotes(): void
+    {
+        $enrolled = LeadStatus::query()->create(['nome' => 'Matriculado']);
+        $attending = LeadStatus::query()->create(['nome' => 'Atendendo']);
+
+        $this->import($this->row(['STATUS' => 'Atendendo']));
+        $lead = Lead::query()->firstOrFail();
+        $this->assertSame($attending->id, $lead->status_id);
+
+        $this->import($this->row(['STATUS' => 'Matriculado', 'Data Matricula' => '2024-02-10']));
+        $this->assertSame($enrolled->id, $lead->fresh()->status_id);
+
+        $this->import($this->row(['STATUS' => 'Atendendo']));
+        $this->assertSame($enrolled->id, $lead->fresh()->status_id);
+        $this->assertSame(1, Lead::query()->count());
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>

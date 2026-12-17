@@ -228,6 +228,7 @@ class LegacyLeadImportService
         $sheetEnrollments = $this->sheetEnrollments($rows, $unitId, $catalogs, $fillOnly);
 
         $run = function () use (
+            $catalogs,
             $sheetEnrollments,
             $rows,
             $unitId,
@@ -241,6 +242,7 @@ class LegacyLeadImportService
         ): array {
             $unit = Unidade::query()->whereKey($unitId)->lockForUpdate()->firstOrFail();
 
+            $enrolledStatus = $catalogs['statuses'][$this->normalizeLabel('Matriculado')] ?? null;
             $sellers = $this->sellerIndex($unitId);
             $leads = Lead::query()->where('unidade_id', $unitId)->get();
             $leadsById = $leads->keyBy('id');
@@ -422,6 +424,20 @@ class LegacyLeadImportService
                         $fields = $fillOnly
                             ? $this->onlyEmptyFields($lead, $row['fields'])
                             : $row['fields'];
+                        // A data de matrícula da planilha vale a cada sincronização (D-058):
+                        // corrigi-la na planilha corrige o sistema e o placar dos Desafios.
+                        if ($fillOnly && isset($row['fields']['data_matricula'])) {
+                            $fields['data_matricula'] = $row['fields']['data_matricula'];
+                        }
+                        // STATUS "Matriculado" da planilha promove a lead, sem rebaixar (D-059).
+                        // Lead com matrícula no sistema fica como está.
+                        if ($fillOnly
+                            && $enrolledStatus !== null
+                            && ($row['fields']['status_id'] ?? null) === $enrolledStatus
+                            && $lead->status_id !== $enrolledStatus
+                            && ! $lead->matriculas()->exists()) {
+                            $fields['status_id'] = $enrolledStatus;
+                        }
                         if (isset($fields['observacoes']) && $lead->observacoes !== null) {
                             $fields['observacoes'] = implode("\n", array_values(array_unique(array_filter([
                                 ...explode("\n", $lead->observacoes),
