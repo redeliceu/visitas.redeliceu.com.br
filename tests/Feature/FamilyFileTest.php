@@ -36,7 +36,7 @@ class FamilyFileTest extends TestCase
         parent::setUp();
 
         $this->unit = Unidade::query()->create(['nome' => 'Colégio Centro']);
-        foreach (['Novo', 'Atendendo', 'Agendado', 'Compareceu', 'Matriculado', 'Perdido'] as $order => $name) {
+        foreach (['Novo', 'Em contato', 'Visita agendada', 'Compareceu', 'Matriculado', 'Perdido'] as $order => $name) {
             $this->statuses[$name] = LeadStatus::query()->create(['nome' => $name, 'ordem' => $order + 1]);
         }
         $this->seller = User::factory()->create(['role' => User::ROLE_ATENDIMENTO]);
@@ -50,7 +50,7 @@ class FamilyFileTest extends TestCase
 
     public function test_file_shows_stage_open_appointment_timeline_and_classes(): void
     {
-        $lead = $this->lead('Agendado', $this->sellerRecord);
+        $lead = $this->lead('Visita agendada', $this->sellerRecord);
         $appointment = Agendamento::query()->create([
             'unidade_id' => $this->unit->id,
             'lead_id' => $lead->id,
@@ -103,18 +103,18 @@ class FamilyFileTest extends TestCase
             ])
             ->assertRedirect();
 
-        $this->assertSame($this->statuses['Atendendo']->id, $lead->fresh()->status_id);
+        $this->assertSame($this->statuses['Em contato']->id, $lead->fresh()->status_id);
         $this->assertDatabaseHas('lead_status_histories', [
             'lead_id' => $lead->id,
             'from_status_id' => $this->statuses['Novo']->id,
-            'to_status_id' => $this->statuses['Atendendo']->id,
+            'to_status_id' => $this->statuses['Em contato']->id,
         ]);
     }
 
     public function test_contact_without_the_flag_or_past_new_keeps_the_status(): void
     {
         $new = $this->lead('Novo', $this->sellerRecord);
-        $scheduled = $this->lead('Agendado', $this->sellerRecord);
+        $scheduled = $this->lead('Visita agendada', $this->sellerRecord);
 
         $this->actingAs($this->seller)
             ->post(route('leads.follow-ups.store', $new), ['texto' => 'Anotação'])
@@ -124,7 +124,7 @@ class FamilyFileTest extends TestCase
             ->assertRedirect();
 
         $this->assertSame($this->statuses['Novo']->id, $new->fresh()->status_id);
-        $this->assertSame($this->statuses['Agendado']->id, $scheduled->fresh()->status_id);
+        $this->assertSame($this->statuses['Visita agendada']->id, $scheduled->fresh()->status_id);
     }
 
     public function test_visit_without_enrollment_is_offered_for_enrollment(): void
@@ -168,7 +168,7 @@ class FamilyFileTest extends TestCase
         $this->assertSame(LeadStage::PERDIDO, LeadStage::forStatus('Não Responde'));
         $this->assertSame(LeadStage::MATRICULADO, LeadStage::forStatus('Rematrícula'));
         $this->assertSame(LeadStage::NOVO, LeadStage::forStatus(null));
-        $this->assertSame(['Agendado'], LeadStage::statusesFor(LeadStage::AGENDADO));
+        $this->assertSame(['Visita agendada', 'Agendado'], LeadStage::statusesFor(LeadStage::AGENDADO));
     }
 
     private function lead(string $status, ?Vendedor $seller): Lead

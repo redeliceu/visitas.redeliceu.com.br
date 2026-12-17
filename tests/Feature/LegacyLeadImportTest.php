@@ -58,7 +58,7 @@ class LegacyLeadImportTest extends TestCase
             'unidade_id' => $unit->id,
             'nome' => 'REGINA',
         ]);
-        $status = LeadStatus::query()->create(['nome' => 'Atendendo']);
+        $status = LeadStatus::query()->create(['nome' => 'Em contato']);
         $cycle = Ciclo::query()->create(['nome' => 'Educação Infantil']);
         $series = Serie::query()->create(['nome' => '1 ano']);
         $turn = Turno::query()->create(['nome' => 'Manhã']);
@@ -211,7 +211,7 @@ class LegacyLeadImportTest extends TestCase
     {
         $unit = Unidade::query()->create(['nome' => 'Unidade Centro']);
         $master = User::factory()->create(['role' => User::ROLE_MASTER]);
-        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        LeadStatus::query()->create(['nome' => 'Em contato']);
         Ciclo::query()->create(['nome' => 'Educação Infantil']);
         Turno::query()->create(['nome' => 'Manhã']);
         $row = $this->leadRow([
@@ -254,7 +254,7 @@ class LegacyLeadImportTest extends TestCase
     {
         $unit = Unidade::query()->create(['nome' => 'Unidade Centro']);
         $master = User::factory()->create(['role' => User::ROLE_MASTER]);
-        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        LeadStatus::query()->create(['nome' => 'Em contato']);
         Ciclo::query()->create(['nome' => 'Educação Infantil']);
         Turno::query()->create(['nome' => 'Manhã']);
 
@@ -363,7 +363,7 @@ class LegacyLeadImportTest extends TestCase
     {
         $unit = Unidade::query()->create(['nome' => 'Unidade Centro']);
         $master = User::factory()->create(['role' => User::ROLE_MASTER]);
-        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        LeadStatus::query()->create(['nome' => 'Em contato']);
         Ciclo::query()->create(['nome' => 'Educação Infantil']);
         Turno::query()->create(['nome' => 'Manhã']);
 
@@ -410,6 +410,36 @@ class LegacyLeadImportTest extends TestCase
             'fonte' => 'Manual',
             'responsavel' => 'Agendamento manual',
         ]);
+    }
+
+    public function test_old_sheet_statuses_map_to_the_six_statuses_with_flags(): void
+    {
+        $unit = Unidade::query()->create(['nome' => 'Unidade Centro']);
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+        Vendedor::query()->create(['unidade_id' => $unit->id, 'nome' => 'REGINA']);
+        foreach (['Em contato', 'Matriculado', 'Perdido'] as $name) {
+            LeadStatus::query()->create(['nome' => $name]);
+        }
+
+        // D-066: a coluna STATUS segue com os nomes antigos.
+        $this->actingAs($master)
+            ->post(route('admin.legacy-import.store'), [
+                'unidade_id' => $unit->id,
+                'arquivo' => $this->workbook([
+                    $this->leadRow(['STATUS' => 'Não Responde', 'Nome do Aluno' => 'Aluno Um', 'Celular 1 Responsável (Mãe)' => '11911110001', 'E-Mail Responsável' => 'um@example.com', 'Data Agendamento' => '', 'Data Visita' => '']),
+                    $this->leadRow(['STATUS' => 'Rematrícula', 'Nome do Aluno' => 'Aluno Dois', 'Celular 1 Responsável (Mãe)' => '11911110002', 'E-Mail Responsável' => 'dois@example.com', 'Data Agendamento' => '', 'Data Visita' => '']),
+                    $this->leadRow(['STATUS' => 'Sem Interesse', 'Nome do Aluno' => 'Aluno Três', 'Celular 1 Responsável (Mãe)' => '11911110003', 'E-Mail Responsável' => 'tres@example.com', 'Data Agendamento' => '', 'Data Visita' => '']),
+                ]),
+            ])
+            ->assertSessionHas('success');
+
+        $lead = fn (string $student): Lead => Lead::query()->where('aluno', $student)->sole();
+        $this->assertSame('Em contato', $lead('Aluno Um')->status->nome);
+        $this->assertTrue($lead('Aluno Um')->nao_responde);
+        $this->assertSame('Matriculado', $lead('Aluno Dois')->status->nome);
+        $this->assertSame('rematricula', $lead('Aluno Dois')->tipo_matricula);
+        $this->assertSame('Perdido', $lead('Aluno Três')->status->nome);
+        $this->assertSame('Sem interesse', $lead('Aluno Três')->motivo_perda);
     }
 
     public function test_only_master_can_open_or_submit_the_historical_import(): void

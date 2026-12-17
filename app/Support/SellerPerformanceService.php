@@ -36,10 +36,19 @@ class SellerPerformanceService
         $snapshotAt ??= CarbonImmutable::now()->endOfDay();
         $units = $this->unitAccess->availableUnits($user);
         $unitIds = $units->modelKeys();
-        $statuses = LeadStatus::query()
+        // D-066: colunas só com as situações ativas; o histórico com nomes
+        // antigos soma na situação nova equivalente.
+        $allStatuses = LeadStatus::query()
             ->orderBy('ordem')
             ->orderBy('nome')
-            ->get(['id', 'nome']);
+            ->get(['id', 'nome', 'ativo']);
+        $statuses = $allStatuses->where('ativo', true)->values();
+        $activeIds = $statuses->pluck('id', 'nome');
+        $canonicalId = $allStatuses->mapWithKeys(fn (LeadStatus $status): array => [
+            $status->id => $status->ativo
+                ? $status->id
+                : $activeIds->get(LeadStatuses::canonical($status->nome) ?? ''),
+        ]);
         $sellers = $this->unitAccess->scope(Vendedor::query(), $user)
             ->whereIn('unidade_id', $unitIds)
             ->when($unitId, fn (Builder $query) => $query->where('unidade_id', $unitId))
@@ -75,7 +84,8 @@ class SellerPerformanceService
                 ->whereNotNull('snapshot_status_id')
                 ->groupBy('vendedor_id', 'snapshot_status_id')
                 ->get()
-                ->keyBy(fn ($row): string => $row->vendedor_id.':'.$row->status_id);
+                ->groupBy(fn ($row): string => $row->vendedor_id.':'.($canonicalId->get($row->status_id) ?? $row->status_id))
+                ->map(fn ($rows): object => (object) ['total' => $rows->sum('total')]);
         }
 
         return [
@@ -89,16 +99,14 @@ class SellerPerformanceService
                 ->map(function (Vendedor $seller) use ($statuses, $statusCounts): array {
                     $counts = [];
                     $followUpCounts = [
-                        'atendendo' => 0,
-                        'em_negociacao' => 0,
+                        'em_contato' => 0,
                         'agendado' => 0,
                     ];
                     foreach ($statuses as $status) {
                         $counts[$status->id] = (int) ($statusCounts->get($seller->id.':'.$status->id)->total ?? 0);
                         $followUpKey = match ($status->nome) {
-                            'Atendendo' => 'atendendo',
-                            'Em Negociação' => 'em_negociacao',
-                            'Agendado' => 'agendado',
+                            LeadStatuses::EM_CONTATO => 'em_contato',
+                            LeadStatuses::VISITA_AGENDADA => 'agendado',
                             default => null,
                         };
 
@@ -141,7 +149,8 @@ class SellerPerformanceService
         CarbonImmutable $snapshotAt,
     ): array {
         $followUpStatuses = LeadStatus::query()
-            ->whereIn('nome', ['Atendendo', 'Em Negociação', 'Agendado'])
+            // Situações de acompanhamento, novas e antigas (o retrato pode ser de antes da D-066).
+            ->whereIn('nome', [LeadStatuses::EM_CONTATO, LeadStatuses::VISITA_AGENDADA, 'Atendendo', 'Em Negociação', 'Agendado'])
             ->get(['id', 'nome'])
             ->keyBy('id');
 
@@ -188,7 +197,7 @@ class SellerPerformanceService
                     'aluno' => $lead->aluno,
                     'responsavel' => $lead->responsavel,
                     'telefone' => $lead->telefone,
-                    'status' => $followUpStatuses->get($statusId)->nome,
+                    'status' => LeadStatuses::canonical($followUpStatuses->get($statusId)->nome) ?? $followUpStatuses->get($statusId)->nome,
                 ];
             })
             ->all();

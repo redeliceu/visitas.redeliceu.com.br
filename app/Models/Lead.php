@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\LeadStatuses;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -27,6 +28,10 @@ class Lead extends Model
         'canal_contato',
         'canal_mkt',
         'status_id',
+        'negociando',
+        'nao_responde',
+        'tipo_matricula',
+        'motivo_perda',
         'retorno_data',
         'observacoes',
         'origem',
@@ -48,11 +53,37 @@ class Lead extends Model
             'retorno_data' => 'datetime',
             'data_matricula' => 'datetime',
             'desconto' => 'decimal:2',
+            'negociando' => 'boolean',
+            'nao_responde' => 'boolean',
         ];
     }
 
     protected static function booted(): void
     {
+        // D-066: marcações só valem na situação a que pertencem.
+        static::saving(function (Lead $lead): void {
+            if (! $lead->isDirty(['status_id', 'negociando', 'nao_responde', 'tipo_matricula', 'motivo_perda'])) {
+                return;
+            }
+
+            $name = LeadStatuses::canonical(
+                $lead->status_id === null ? null : LeadStatus::query()->whereKey($lead->status_id)->value('nome'),
+            );
+
+            if ($name !== LeadStatuses::EM_CONTATO) {
+                $lead->negociando = false;
+                $lead->nao_responde = false;
+            }
+
+            if ($name !== LeadStatuses::MATRICULADO) {
+                $lead->tipo_matricula = null;
+            }
+
+            if ($name !== LeadStatuses::PERDIDO) {
+                $lead->motivo_perda = null;
+            }
+        });
+
         static::created(function (Lead $lead): void {
             $lead->recordStatusChange(null, $lead->status_id);
             $lead->openEnrollmentCheck();
@@ -81,7 +112,7 @@ class Lead extends Model
 
         $name = LeadStatus::query()->whereKey($this->status_id)->value('nome');
 
-        if ($name === 'Matriculado') {
+        if ($name === LeadStatuses::MATRICULADO) {
             MatriculaConferencia::abrirPara($this);
         }
     }

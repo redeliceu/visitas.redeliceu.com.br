@@ -33,7 +33,7 @@ class ManagerPanelService
     /** O tempo de resposta usa pelo menos estes dias corridos (D-051). */
     private const REPLY_SAMPLE_DAYS = 7;
 
-    private const FOLLOW_UP_STATUSES = ['Atendendo', 'Em Negociação', 'Agendado'];
+    private const FOLLOW_UP_STATUSES = [LeadStatuses::EM_CONTATO, LeadStatuses::VISITA_AGENDADA];
 
     public const ENROLLED_VISIT_STATUSES = ['Matriculado', 'Matrícula'];
 

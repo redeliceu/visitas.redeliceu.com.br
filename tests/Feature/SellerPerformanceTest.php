@@ -32,7 +32,7 @@ class SellerPerformanceTest extends TestCase
             'nome' => $user->name,
         ]);
         $newStatus = LeadStatus::query()->create(['nome' => 'Novo', 'ordem' => 1]);
-        $scheduledStatus = LeadStatus::query()->create(['nome' => 'Agendado', 'ordem' => 2]);
+        $scheduledStatus = LeadStatus::query()->create(['nome' => 'Visita agendada', 'ordem' => 2]);
         $enrolledStatus = LeadStatus::query()->create(['nome' => 'Matriculado', 'ordem' => 3]);
         DB::table('lead_status_tracking')
             ->where('id', 1)
@@ -197,19 +197,20 @@ class SellerPerformanceTest extends TestCase
             'unidade_id' => $unit->id,
             'nome' => 'Vendedor Norte',
         ]);
-        $statuses = collect([
-            'Atendendo',
-            'Em Negociação',
-            'Agendado',
-        ])->mapWithKeys(fn (string $name) => [
-            $name => LeadStatus::query()->create(['nome' => $name]),
-        ]);
-        foreach ($statuses as $status) {
+        // D-066: "Em Negociação" virou a marcação negociando em "Em contato".
+        $inContact = LeadStatus::query()->create(['nome' => 'Em contato']);
+        $scheduled = LeadStatus::query()->create(['nome' => 'Visita agendada']);
+        foreach ([
+            ['Família Em contato', $inContact, false],
+            ['Família Negociando', $inContact, true],
+            ['Família Visita agendada', $scheduled, false],
+        ] as [$name, $status, $negotiating]) {
             Lead::query()->create([
                 'unidade_id' => $unit->id,
                 'vendedor_id' => $seller->id,
-                'responsavel' => 'Família '.$status->nome,
+                'responsavel' => $name,
                 'status_id' => $status->id,
+                'negociando' => $negotiating,
                 'data' => now()->toDateString(),
             ]);
         }
@@ -270,14 +271,13 @@ class SellerPerformanceTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('selectedSellerId', $seller->id)
-                ->where('sellerDetail.follow_up_counts.atendendo', 1)
-                ->where('sellerDetail.follow_up_counts.em_negociacao', 1)
+                ->where('sellerDetail.follow_up_counts.em_contato', 2)
                 ->where('sellerDetail.follow_up_counts.agendado', 1)
                 ->where('sellerDetail.metrics.sales', 3)
                 ->has('sellerDetail.follow_up_leads', 3)
-                ->where('sellerDetail.follow_up_leads.0.status', 'Agendado')
-                ->where('sellerDetail.follow_up_leads.2.status', 'Atendendo')
-                ->where('sellerDetail.follow_up_leads.2.responsavel', 'Família Atendendo')
+                ->where('sellerDetail.follow_up_leads.0.status', 'Visita agendada')
+                ->where('sellerDetail.follow_up_leads.2.status', 'Em contato')
+                ->where('sellerDetail.follow_up_leads.2.responsavel', 'Família Em contato')
                 ->has('sellerDetail.enrollments', 3)
                 ->where(
                     'sellerDetail.enrollments',

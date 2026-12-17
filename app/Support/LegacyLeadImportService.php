@@ -32,6 +32,9 @@ use Throwable;
 
 class LegacyLeadImportService
 {
+    /** @var array<string, array<string, bool|string>> */
+    private array $statusFlagsCache = [];
+
     /** Sheet column names shown when the database refuses a value (by table column). */
     private const COLUMN_LABELS = [
         'aluno' => '"Nome do Aluno"',
@@ -409,6 +412,8 @@ class LegacyLeadImportService
                             'canal_contato',
                             'canal_mkt',
                             'status_id',
+                            'tipo_matricula',
+                            'motivo_perda',
                             'retorno_data',
                             'observacoes',
                             'data_matricula',
@@ -590,7 +595,8 @@ class LegacyLeadImportService
         $students = [];
 
         foreach ($rows as $row) {
-            if (($row['fields']['status_id'] ?? null) !== $enrolled) {
+            // Rematrícula e "Aluno" não são matrícula nova (D-066).
+            if (($row['fields']['status_id'] ?? null) !== $enrolled || isset($row['fields']['tipo_matricula'])) {
                 continue;
             }
 
@@ -1034,8 +1040,18 @@ class LegacyLeadImportService
     private function catalogs(): array
     {
         $statuses = [];
-        foreach (LeadStatus::query()->get(['id', 'nome']) as $status) {
+        $active = LeadStatus::query()->where('ativo', true)->get(['id', 'nome']);
+        foreach ($active as $status) {
             $statuses[$this->normalizeLabel($status->nome)] = $status->id;
+        }
+        // D-066: a coluna STATUS da planilha segue com os nomes antigos, que
+        // apontam para a situação nova (as marcações vêm de statusFlags).
+        foreach (LeadStatuses::LEGACY as $old => [$new]) {
+            $key = $this->normalizeLabel($old);
+            $target = $statuses[$this->normalizeLabel($new)] ?? null;
+            if (! isset($statuses[$key]) && $target !== null) {
+                $statuses[$key] = $target;
+            }
         }
 
         $cycles = [];
@@ -1119,6 +1135,7 @@ class LegacyLeadImportService
                 $this->preserveUnmappedValue('Status', $cells['status'], $notes, $rowWarnings);
             } else {
                 $fields['status_id'] = $catalogs['statuses'][$statusKey];
+                $fields += $this->statusFlags($statusKey);
             }
         }
 
@@ -1549,6 +1566,10 @@ class LegacyLeadImportService
             'canal_mkt' => 'Canal de marketing',
             'canal_contato' => 'Canal de contato',
             'status_id' => 'Situação',
+            'negociando' => 'Negociando',
+            'nao_responde' => 'Não Responde',
+            'tipo_matricula' => 'Tipo de matrícula',
+            'motivo_perda' => 'Motivo da perda',
             'retorno_data' => 'Data de retorno',
             'observacoes' => 'Observações',
             'data_matricula' => 'Data de matrícula',
@@ -1583,10 +1604,40 @@ class LegacyLeadImportService
         }
     }
 
+    /**
+     * Marcações da lead que acompanham um STATUS antigo da planilha (D-066),
+     * só quando a situação antiga não existe mais como situação ativa.
+     *
+     * @return array<string, bool|string>
+     */
+    private function statusFlags(string $statusKey): array
+    {
+        if (! array_key_exists($statusKey, $this->statusFlagsCache)) {
+            $this->statusFlagsCache[$statusKey] = [];
+
+            foreach (LeadStatuses::LEGACY as $old => [, $flags]) {
+                if ($this->normalizeLabel($old) === $statusKey
+                    && ! LeadStatus::query()->where('nome', $old)->where('ativo', true)->exists()) {
+                    $this->statusFlagsCache[$statusKey] = $flags;
+                }
+            }
+        }
+
+        return $this->statusFlagsCache[$statusKey];
+    }
+
     private function historyValue(string $field, mixed $value): ?string
     {
         if ($value === null || $value === '') {
             return null;
+        }
+
+        if (is_bool($value) || in_array($field, ['negociando', 'nao_responde'], true)) {
+            return (bool) $value ? 'Sim' : 'Não';
+        }
+
+        if ($field === 'tipo_matricula') {
+            return $value === LeadStatuses::TIPO_ALUNO ? 'Já é aluno' : 'Rematrícula';
         }
 
         if (! is_int($value) && ! is_string($value)) {

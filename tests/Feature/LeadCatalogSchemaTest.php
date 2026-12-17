@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Lead;
 use App\Models\LeadStatus;
 use App\Models\Unidade;
+use App\Support\LeadStatuses;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
@@ -51,26 +52,15 @@ class LeadCatalogSchemaTest extends TestCase
         $this->assertSame('11888880000', $lead->fresh()->telefone_secundario);
     }
 
-    public function test_lead_status_seeder_includes_prototype_states_and_is_idempotent(): void
+    public function test_lead_status_seeder_creates_the_six_statuses_and_is_idempotent(): void
     {
         Artisan::call('db:seed', ['--class' => 'LeadStatusSeeder']);
         Artisan::call('db:seed', ['--class' => 'LeadStatusSeeder']);
 
         $names = LeadStatus::query()->orderBy('ordem')->pluck('nome')->all();
 
-        foreach ([
-            'Novo',
-            'Atendendo',
-            'Em Negociação',
-            'Agendado',
-            'Compareceu',
-            'Follow-up',
-            'Perdido',
-            'Sem Interesse',
-            'Matriculado',
-        ] as $status) {
-            $this->assertContains($status, $names);
-        }
+        // Seis situações (D-066).
+        $this->assertSame(LeadStatuses::ALL, $names);
 
         $this->assertCount(count(array_unique($names)), $names);
         $this->assertSame(range(1, count($names)), LeadStatus::query()

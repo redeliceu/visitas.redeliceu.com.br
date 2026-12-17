@@ -153,7 +153,7 @@ class ManagerPanelTest extends TestCase
     {
         $other = Unidade::query()->create(['nome' => 'Unidade Sul']);
         Lead::query()->create(['unidade_id' => $other->id, 'data' => '2026-12-08', 'responsavel' => 'Externa']);
-        $this->lead('2026-11-02', ['status_id' => LeadStatus::query()->create(['nome' => 'Atendendo'])->id, 'retorno_data' => '2026-12-01']);
+        $this->lead('2026-11-02', ['status_id' => LeadStatus::query()->create(['nome' => 'Em contato'])->id, 'retorno_data' => '2026-12-01']);
 
         $this->actingAs($this->manager)->get(route('painel-gestor', ['periodo' => 'mes', 'data' => '2026-11-15']))
             ->assertInertia(fn (Assert $page) => $page

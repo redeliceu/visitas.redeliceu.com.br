@@ -12,6 +12,7 @@ use App\Models\Unidade;
 use App\Models\User;
 use App\Models\Vendedor;
 use App\Support\LeadAssignment;
+use App\Support\LeadStatuses;
 use App\Support\SellerScope;
 use App\Support\UnitAccess;
 use Illuminate\Database\Eloquent\Builder;
@@ -70,6 +71,7 @@ class LeadController extends Controller
             'series' => Serie::query()->where('ativo', true)->orderBy('nome')->get(['id', 'nome']),
             'cycles' => Ciclo::query()->where('ativo', true)->orderBy('nome')->get(['id', 'nome']),
             'shifts' => Turno::query()->where('ativo', true)->orderBy('nome')->get(['id', 'nome']),
+            'motivosPerda' => LeadStatuses::MOTIVOS_PERDA,
         ]);
     }
 
@@ -125,6 +127,10 @@ class LeadController extends Controller
                 'canal_mkt' => 'Canal de marketing',
                 'canal_contato' => 'Canal de contato',
                 'status_id' => 'Situação',
+                'negociando' => 'Negociando',
+                'nao_responde' => 'Não Responde',
+                'tipo_matricula' => 'Tipo de matrícula',
+                'motivo_perda' => 'Motivo da perda',
                 'retorno_data' => 'Data de retorno',
                 'observacoes' => 'Observações',
                 'data_matricula' => 'Data de matrícula',
@@ -202,7 +208,7 @@ class LeadController extends Controller
                 'fonte' => 'Manual',
             ]);
 
-            $scheduledStatus = LeadStatus::query()->where('nome', 'Agendado')->first();
+            $scheduledStatus = LeadStatus::query()->where('nome', LeadStatuses::VISITA_AGENDADA)->first();
 
             if ($scheduledStatus) {
                 $lockedLead->update(['status_id' => $scheduledStatus->id]);
@@ -332,6 +338,11 @@ class LeadController extends Controller
             'canal_mkt' => ['nullable', 'string', 'max:255'],
             'canal_contato' => ['nullable', 'string', 'max:255'],
             'status_id' => ['required', 'integer', Rule::exists('lead_status', 'id')->where('ativo', true)],
+            // Marcações da D-066; o modelo limpa as que não combinam com a situação.
+            'negociando' => ['sometimes', 'boolean'],
+            'nao_responde' => ['sometimes', 'boolean'],
+            'tipo_matricula' => ['nullable', Rule::in([LeadStatuses::TIPO_REMATRICULA, LeadStatuses::TIPO_ALUNO])],
+            'motivo_perda' => ['nullable', Rule::in(LeadStatuses::MOTIVOS_PERDA)],
             'retorno_data' => ['nullable', 'date'],
             'observacoes' => ['nullable', 'string', 'max:10000'],
             'data_matricula' => ['nullable', 'date'],
@@ -343,6 +354,14 @@ class LeadController extends Controller
     {
         if ($value === null || $value === '') {
             return null;
+        }
+
+        if (is_bool($value) || in_array($field, ['negociando', 'nao_responde'], true)) {
+            return (bool) $value ? 'Sim' : 'Não';
+        }
+
+        if ($field === 'tipo_matricula') {
+            return $value === LeadStatuses::TIPO_ALUNO ? 'Já é aluno' : 'Rematrícula';
         }
 
         if (! is_int($value) && ! is_string($value)) {

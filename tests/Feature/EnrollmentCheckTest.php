@@ -38,7 +38,7 @@ class EnrollmentCheckTest extends TestCase
         parent::setUp();
 
         $this->unit = Unidade::query()->create(['nome' => 'Colégio Centro']);
-        $this->talking = LeadStatus::query()->create(['nome' => 'Atendendo', 'ordem' => 1]);
+        $this->talking = LeadStatus::query()->create(['nome' => 'Em contato', 'ordem' => 1]);
         $this->enrolled = LeadStatus::query()->create(['nome' => 'Matriculado', 'ordem' => 2]);
         $this->lost = LeadStatus::query()->create(['nome' => 'Perdido', 'ordem' => 3]);
         $this->alice = User::factory()->create(['role' => User::ROLE_ATENDIMENTO]);

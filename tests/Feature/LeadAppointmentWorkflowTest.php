@@ -95,7 +95,7 @@ class LeadAppointmentWorkflowTest extends TestCase
             'nome' => 'Vendedor Norte',
         ]);
         $newStatus = LeadStatus::query()->create(['nome' => 'Novo']);
-        $scheduledStatus = LeadStatus::query()->create(['nome' => 'Agendado']);
+        $scheduledStatus = LeadStatus::query()->create(['nome' => 'Visita agendada']);
         $lead = Lead::query()->create([
             'unidade_id' => $unit->id,
             'vendedor_id' => $seller->id,
@@ -133,10 +133,10 @@ class LeadAppointmentWorkflowTest extends TestCase
                 ->component('visitas/leads')
                 ->has('leads', 1)
                 ->where('leads.0.id', $lead->id)
-                ->where('leads.0.status.nome', 'Agendado')
+                ->where('leads.0.status.nome', 'Visita agendada')
                 ->has('leads.0.status_histories', 2)
                 ->where('leads.0.status_histories.1.from_status.nome', 'Novo')
-                ->where('leads.0.status_histories.1.to_status.nome', 'Agendado')
+                ->where('leads.0.status_histories.1.to_status.nome', 'Visita agendada')
                 ->where('leads.0.status_histories.1.changed_by.name', $user->name)
                 ->where('leads.0.agendamento.lead_id', $lead->id));
     }
@@ -146,8 +146,8 @@ class LeadAppointmentWorkflowTest extends TestCase
         $unit = Unidade::query()->create(['nome' => 'Unidade Norte']);
         $master = User::factory()->create(['role' => User::ROLE_MASTER]);
         $newStatus = LeadStatus::query()->create(['nome' => 'Novo']);
-        LeadStatus::query()->create(['nome' => 'Agendado']);
-        $attendingStatus = LeadStatus::query()->create(['nome' => 'Atendendo']);
+        LeadStatus::query()->create(['nome' => 'Visita agendada']);
+        $attendingStatus = LeadStatus::query()->create(['nome' => 'Em contato']);
         $lead = Lead::query()->create([
             'unidade_id' => $unit->id,
             'responsavel' => 'Família Original',
@@ -205,15 +205,15 @@ class LeadAppointmentWorkflowTest extends TestCase
         ], $history->changes);
         $this->assertContains([
             'field' => 'Situação',
-            'old' => 'Agendado',
-            'new' => 'Atendendo',
+            'old' => 'Visita agendada',
+            'new' => 'Em contato',
         ], $history->changes);
 
         $this->actingAs($master)
             ->get(route('leads.index'))
             ->assertInertia(fn (Assert $page) => $page
                 ->component('visitas/leads')
-                ->where('leads.0.status.nome', 'Atendendo')
+                ->where('leads.0.status.nome', 'Em contato')
                 ->where('leads.0.agendamento.id', $lead->agendamento()->value('id'))
                 ->where('leads.0.edit_histories.0.user.name', $master->name)
                 ->where('leads.0.edit_histories.0.changes.0.field', 'Data do contato')
@@ -293,7 +293,7 @@ class LeadAppointmentWorkflowTest extends TestCase
         $unit = Unidade::query()->create(['nome' => 'Unidade Norte']);
         $user = User::factory()->create(['role' => User::ROLE_GESTOR]);
         $user->unidades()->attach($unit);
-        $scheduledStatus = LeadStatus::query()->create(['nome' => 'Agendado']);
+        $scheduledStatus = LeadStatus::query()->create(['nome' => 'Visita agendada']);
         $attendedStatus = LeadStatus::query()->create(['nome' => 'Compareceu']);
         $lead = Lead::query()->create([
             'unidade_id' => $unit->id,
@@ -361,7 +361,7 @@ class LeadAppointmentWorkflowTest extends TestCase
         $user = User::factory()->create(['role' => User::ROLE_GESTOR]);
         $user->unidades()->attach($unit);
         $previousStatus = LeadStatus::query()->create(['nome' => 'Em Negociação']);
-        $scheduledStatus = LeadStatus::query()->create(['nome' => 'Agendado']);
+        $scheduledStatus = LeadStatus::query()->create(['nome' => 'Visita agendada']);
         $lead = Lead::query()->create([
             'unidade_id' => $unit->id,
             'responsavel' => 'Família reagendada',
@@ -390,7 +390,7 @@ class LeadAppointmentWorkflowTest extends TestCase
         $unit = Unidade::query()->create(['nome' => 'Unidade Norte']);
         $user = User::factory()->create(['role' => User::ROLE_GESTOR]);
         $user->unidades()->attach($unit);
-        $scheduledStatus = LeadStatus::query()->create(['nome' => 'Agendado']);
+        $scheduledStatus = LeadStatus::query()->create(['nome' => 'Visita agendada']);
         $lead = Lead::query()->create([
             'unidade_id' => $unit->id,
             'responsavel' => 'Família reagendada',

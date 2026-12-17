@@ -110,7 +110,7 @@ class ImportSchoolSpreadsheetsTest extends TestCase
 
     public function test_new_leads_are_created_from_the_google_spreadsheet(): void
     {
-        $status = LeadStatus::query()->create(['nome' => 'Atendendo']);
+        $status = LeadStatus::query()->create(['nome' => 'Em contato']);
         $this->sheetRows = [$this->row()];
 
         $this->artisan('planilhas:importar-leads')->assertSuccessful();
@@ -132,7 +132,7 @@ class ImportSchoolSpreadsheetsTest extends TestCase
     public function test_existing_leads_only_get_empty_fields_filled_and_comments_appended(): void
     {
         $inSystem = LeadStatus::query()->create(['nome' => 'Matriculado']);
-        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        LeadStatus::query()->create(['nome' => 'Em contato']);
         $seller = Vendedor::query()->create(['unidade_id' => $this->unit->id, 'nome' => 'Carla', 'ativo' => true]);
         $lead = Lead::query()->create([
             'unidade_id' => $this->unit->id,
@@ -354,7 +354,7 @@ class ImportSchoolSpreadsheetsTest extends TestCase
 
     public function test_the_sheet_attendant_replaces_the_seller_until_the_lead_reaches_enrollment(): void
     {
-        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        LeadStatus::query()->create(['nome' => 'Em contato']);
         $this->import($this->row());
         $lead = Lead::query()->sole();
         $regina = Vendedor::query()->where('nome', 'Regina')->firstOrFail();
@@ -388,7 +388,7 @@ class ImportSchoolSpreadsheetsTest extends TestCase
 
     public function test_a_manual_agenda_seller_is_kept_when_the_lead_changes_attendant(): void
     {
-        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        LeadStatus::query()->create(['nome' => 'Em contato']);
         $this->import($this->row(['Data Visita' => '']));
         $manual = Vendedor::query()->create(['unidade_id' => $this->unit->id, 'nome' => 'Dora', 'ativo' => true]);
         Agendamento::query()->sole()->update(['vendedor_id' => $manual->id]);
@@ -806,7 +806,7 @@ class ImportSchoolSpreadsheetsTest extends TestCase
     public function test_enrollments_marked_on_the_sheet_are_counted_once_per_student(): void
     {
         LeadStatus::query()->create(['nome' => 'Matriculado']);
-        LeadStatus::query()->create(['nome' => 'Atendendo']);
+        LeadStatus::query()->create(['nome' => 'Em contato']);
         $enrolled = ['STATUS' => 'Matriculado', 'Data Matricula' => '2024-02-10'];
         $this->sheetRows = [
             $this->row($enrolled),
@@ -843,7 +843,7 @@ class ImportSchoolSpreadsheetsTest extends TestCase
     public function test_sheet_status_enrolled_promotes_existing_lead_but_never_demotes(): void
     {
         $enrolled = LeadStatus::query()->create(['nome' => 'Matriculado']);
-        $attending = LeadStatus::query()->create(['nome' => 'Atendendo']);
+        $attending = LeadStatus::query()->create(['nome' => 'Em contato']);
 
         $this->import($this->row(['STATUS' => 'Atendendo']));
         $lead = Lead::query()->firstOrFail();

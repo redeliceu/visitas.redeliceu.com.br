@@ -287,6 +287,8 @@ class ChallengeScoreboard
         $planilha = Lead::query()
             ->whereIn('unidade_id', $unitIds)
             ->whereHas('status', fn (Builder $query) => $query->where('nome', 'Matriculado'))
+            // Rematrícula e quem já é aluno não pontuam (D-066).
+            ->whereNull('tipo_matricula')
             ->where(fn (Builder $query) => $query
                 ->whereBetween('data_matricula', [$inicio, $janelaFim])
                 ->orWhere(fn (Builder $undated) => $undated

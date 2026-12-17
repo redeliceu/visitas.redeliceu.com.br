@@ -75,6 +75,8 @@ class CommercialReportService
             ->when($ownSellerIds !== null, fn (Builder $query) => $query->whereIn('vendedor_id', $ownSellerIds))
             ->whereIn('unidade_id', $unitIds)
             ->whereHas('status', fn (Builder $query) => $query->where('nome', 'Matriculado'))
+            // Rematrícula e quem já é aluno não contam como venda (D-066).
+            ->whereNull('tipo_matricula')
             ->where(function (Builder $query) use ($start, $end): void {
                 $query->where(function (Builder $dated) use ($start, $end): void {
                     $dated->whereNotNull('data_matricula')
@@ -218,6 +220,8 @@ class CommercialReportService
             ->where('unidade_id', $unitId)
             ->where('vendedor_id', $sellerId)
             ->whereHas('status', fn (Builder $query) => $query->where('nome', 'Matriculado'))
+            // Rematrícula e quem já é aluno não contam como venda (D-066).
+            ->whereNull('tipo_matricula')
             ->where(function (Builder $query) use ($start, $end): void {
                 $query->where(function (Builder $dated) use ($start, $end): void {
                     $dated->whereNotNull('data_matricula')
