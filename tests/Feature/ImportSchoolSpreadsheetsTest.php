@@ -785,6 +785,23 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         $this->assertSame(1, Lead::query()->count());
     }
 
+    public function test_sheet_status_enrolled_promotes_existing_lead_but_never_demotes(): void
+    {
+        $enrolled = LeadStatus::query()->create(['nome' => 'Matriculado']);
+        $attending = LeadStatus::query()->create(['nome' => 'Atendendo']);
+
+        $this->import($this->row(['STATUS' => 'Atendendo']));
+        $lead = Lead::query()->firstOrFail();
+        $this->assertSame($attending->id, $lead->status_id);
+
+        $this->import($this->row(['STATUS' => 'Matriculado', 'Data Matricula' => '2024-02-10']));
+        $this->assertSame($enrolled->id, $lead->fresh()->status_id);
+
+        $this->import($this->row(['STATUS' => 'Atendendo']));
+        $this->assertSame($enrolled->id, $lead->fresh()->status_id);
+        $this->assertSame(1, Lead::query()->count());
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>
