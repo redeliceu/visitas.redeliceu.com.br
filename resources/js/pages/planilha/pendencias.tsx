@@ -80,11 +80,22 @@ export default function PlanilhaPendencias({
                         Sincronizar agora.
                     </div>
                 </div>
-                <span className={`pp-total${total > 0 ? ' warn' : ''}`}>
-                    {total === 0
-                        ? 'Nada pendente'
-                        : `${total} ${total === 1 ? 'linha pendente' : 'linhas pendentes'}`}
-                </span>
+                <div className="es-header-actions">
+                    <span className={`pp-total${total > 0 ? ' warn' : ''}`}>
+                        {total === 0
+                            ? 'Nada pendente'
+                            : `${total} ${total === 1 ? 'linha pendente' : 'linhas pendentes'}`}
+                    </span>
+                    {canSync && total > 0 && syncs.length > 1 && (
+                        <a
+                            className="btn btn-secondary"
+                            href="/planilha/pendencias/pdf"
+                        >
+                            <i aria-hidden="true" className="fas fa-file-pdf" />{' '}
+                            PDF de todas as unidades
+                        </a>
+                    )}
+                </div>
             </div>
 
             {syncs.length === 0 && (
@@ -110,20 +121,36 @@ export default function PlanilhaPendencias({
                             </span>
                         )}
                         {canSync && (
-                            <button
-                                className="btn btn-secondary"
-                                disabled={syncing !== null}
-                                onClick={() => syncNow(unidade_id)}
-                                type="button"
-                            >
-                                <i
-                                    aria-hidden="true"
-                                    className={`fas fa-rotate${syncing === unidade_id ? ' fa-spin' : ''}`}
-                                />{' '}
-                                {syncing === unidade_id
-                                    ? 'Sincronizando…'
-                                    : 'Sincronizar agora'}
-                            </button>
+                            <div className="es-header-actions">
+                                {sync &&
+                                    (sync.linhas.length > 0 ||
+                                        sync.situacao === 'erro') && (
+                                        <a
+                                            className="btn btn-secondary"
+                                            href={`/planilha/pendencias/pdf?unidade_id=${unidade_id}`}
+                                        >
+                                            <i
+                                                aria-hidden="true"
+                                                className="fas fa-file-pdf"
+                                            />{' '}
+                                            Baixar PDF
+                                        </a>
+                                    )}
+                                <button
+                                    className="btn btn-secondary"
+                                    disabled={syncing !== null}
+                                    onClick={() => syncNow(unidade_id)}
+                                    type="button"
+                                >
+                                    <i
+                                        aria-hidden="true"
+                                        className={`fas fa-rotate${syncing === unidade_id ? ' fa-spin' : ''}`}
+                                    />{' '}
+                                    {syncing === unidade_id
+                                        ? 'Sincronizando…'
+                                        : 'Sincronizar agora'}
+                                </button>
+                            </div>
                         )}
                     </div>
 

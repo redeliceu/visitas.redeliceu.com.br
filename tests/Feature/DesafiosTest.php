@@ -154,6 +154,40 @@ class DesafiosTest extends TestCase
         $this->assertSame(1, $ranking[0]['vitorias']);
     }
 
+    public function test_monthly_ranking_sums_unit_points_of_challenges_that_consider_sellers(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-14 12:00:00'));
+        $desafio = $this->challenge(Desafio::TIPO_CONVERSAO_LEAD_VISITA, pontos: 5);
+        $desafio->forceFill(['por_vendedor' => true, 'congelado_em' => now()])->save();
+
+        $ana = Vendedor::query()->create(['unidade_id' => $this->leste->id, 'nome' => 'Ana']);
+        $bia = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Bia']);
+        $caio = Vendedor::query()->create(['unidade_id' => $this->leste->id, 'nome' => 'Caio']);
+
+        // Os pontos da unidade ficam na linha do melhor vendedor dela; as demais têm 0.
+        foreach ([[$this->leste, $ana, 1, 5], [$this->norte, $bia, 2, 3], [$this->leste, $caio, 3, 0]] as [$unit, $seller, $position, $points]) {
+            DesafioResultado::query()->create([
+                'desafio_id' => $desafio->id,
+                'unidade_id' => $unit->id,
+                'vendedor_id' => $seller->id,
+                'rotulo' => $seller->nome,
+                'posicao' => $position,
+                'valor' => 1,
+                'pontos' => $points,
+                'registros' => [],
+            ]);
+        }
+
+        $ranking = collect(app(MonthlyRanking::class)->build(now()))->keyBy('unidade_id');
+
+        $this->assertSame(5, $ranking[$this->leste->id]['pontos']);
+        $this->assertSame(1, $ranking[$this->leste->id]['vitorias']);
+        $this->assertSame(3, $ranking[$this->norte->id]['pontos']);
+        $this->assertSame(0, $ranking[$this->norte->id]['vitorias']);
+        $this->assertSame(0, $ranking[$this->sul->id]['pontos']);
+        $this->assertSame(1, $ranking[$this->leste->id]['posicao']);
+    }
+
     public function test_cancelling_an_enrollment_during_review_changes_the_winner(): void
     {
         $desafio = $this->challenge(Desafio::TIPO_CORRIDA, alvo: 1, pontos: 1);

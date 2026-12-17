@@ -74,6 +74,7 @@ Route::middleware(['auth', 'active'])->group(function () {
 
     Route::middleware('role:master,gestor')->group(function () {
         Route::get('/painel-gestor', ManagerPanelController::class)->name('painel-gestor');
+        Route::get('/planilha/pendencias/pdf', [PlanilhaPendenciaController::class, 'pdf'])->name('planilha.pendencias.pdf');
         Route::post('/planilha/sincronizar', [PlanilhaPendenciaController::class, 'sync'])
             ->middleware('throttle:6,1')
             ->name('planilha.sincronizar');

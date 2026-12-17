@@ -579,6 +579,61 @@ class ImportSchoolSpreadsheetsTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->has('syncs', 2));
     }
 
+    public function test_pending_rows_pdf_lists_student_row_and_problem_for_master_and_manager_only(): void
+    {
+        $this->sheetRows = [
+            $this->row(['Celular 1 Responsável (Mãe)' => '', 'Nome do Aluno' => 'Joana Sem Contato', 'Nome Responsável' => 'Ana']),
+            $this->row(),
+        ];
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $other = Unidade::query()->create(['nome' => 'Norte']);
+        $other->forceFill(['planilha_google_id' => 'outra-planilha'])->save();
+        PlanilhaSincronizacao::query()->create([
+            'unidade_id' => $other->id,
+            'executada_em' => now(),
+            'situacao' => PlanilhaSincronizacao::SITUACAO_OK,
+            'linhas_irregulares' => [['linha' => 9, 'motivo' => 'Outra unidade', 'responsavel' => null, 'aluno' => 'Aluno Norte', 'telefone' => null]],
+        ]);
+
+        $manager = User::factory()->create(['role' => User::ROLE_GESTOR]);
+        $manager->unidades()->attach($this->unit);
+
+        $response = $this->actingAs($manager)->get('/planilha/pendencias/pdf')
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $pdf = $response->getContent();
+        $this->assertStringStartsWith('%PDF-1.4', $pdf);
+        $this->assertStringContainsString('Joana Sem Contato', $pdf);
+        $this->assertStringContainsString('Sem telefone e sem e-mail', $pdf);
+        $this->assertStringNotContainsString('Aluno Norte', $pdf);
+
+        $all = $this->actingAs(User::factory()->create(['role' => User::ROLE_MASTER]))->get('/planilha/pendencias/pdf')
+            ->assertOk();
+        $this->assertStringContainsString('Aluno Norte', (string) $all->getContent());
+        $this->assertStringContainsString('Joana Sem Contato', (string) $all->getContent());
+
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_MASTER]))
+            ->get('/planilha/pendencias/pdf?unidade_id='.$other->id)
+            ->assertOk()
+            ->assertHeader('content-disposition', 'attachment; filename="pendencias_planilha_atendimento_norte_'.now()->format('Y-m-d').'.pdf"');
+
+        $seller = User::factory()->create(['role' => User::ROLE_ATENDIMENTO]);
+        $seller->unidades()->attach($this->unit);
+        $this->actingAs($seller)->get('/planilha/pendencias/pdf')->assertForbidden();
+        $this->actingAs($manager)->get('/planilha/pendencias/pdf?unidade_id='.$other->id)->assertStatus(404);
+    }
+
+    public function test_pending_rows_pdf_without_pending_rows_says_so(): void
+    {
+        $this->sheetRows = [$this->row()];
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_MASTER]))->get('/planilha/pendencias/pdf')
+            ->assertOk()
+            ->assertSee('Nenhuma pend', false);
+    }
+
     public function test_a_unit_whose_sheet_could_not_be_downloaded_is_recorded_as_an_error(): void
     {
         $this->driveStatus = 404;
