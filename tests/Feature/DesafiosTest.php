@@ -243,6 +243,41 @@ class DesafiosTest extends TestCase
             ->assertSessionHasErrors('inicio');
     }
 
+    public function test_weekly_crew_ties_share_the_position_and_streak_is_separate(): void
+    {
+        $ana = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Ana']);
+        $bia = Vendedor::query()->create(['unidade_id' => $this->sul->id, 'nome' => 'Bia']);
+        $caio = Vendedor::query()->create(['unidade_id' => $this->sul->id, 'nome' => 'Caio']);
+
+        // Segunda: Caio. Terça: Ana. Quarta: Ana e Bia.
+        $this->travelTo(Carbon::parse('2026-12-07 10:00:00'));
+        $this->enroll($this->sul, $this->lead($this->sul, $caio), $caio);
+        $this->travelTo(Carbon::parse('2026-12-08 10:00:00'));
+        $this->enroll($this->norte, $this->lead($this->norte, $ana), $ana);
+        $this->travelTo(Carbon::parse('2026-12-09 10:00:00'));
+        $this->enroll($this->norte, $this->lead($this->norte, $ana), $ana);
+        $this->enroll($this->sul, $this->lead($this->sul, $bia), $bia);
+        $this->travelTo(Carbon::parse('2026-12-09 15:00:00'));
+
+        $master = User::factory()->create(['role' => User::ROLE_MASTER]);
+
+        $this->actingAs($master)->get(route('desafios.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('crew.0.nome', 'Ana')
+                ->where('crew.0.posicao', 1)
+                ->where('crew.0.empate', false)
+                ->where('crew.0.sequencia', 2)
+                // Bia e Caio têm 1 matrícula cada: dividem o 2º lugar.
+                ->where('crew.1.nome', 'Bia')
+                ->where('crew.1.posicao', 2)
+                ->where('crew.1.empate', true)
+                ->where('crew.1.sequencia', 1)
+                ->where('crew.2.nome', 'Caio')
+                ->where('crew.2.posicao', 2)
+                ->where('crew.2.sequencia', 0)
+                ->where('crew.2.ultima_matricula', '2026-12-07'));
+    }
+
     public function test_everyone_sees_the_arena_and_can_comment_and_react(): void
     {
         $desafio = $this->challenge(Desafio::TIPO_MAIS_MATRICULAS);
