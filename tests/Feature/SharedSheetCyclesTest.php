@@ -73,6 +73,19 @@ class SharedSheetCyclesTest extends TestCase
         $this->assertSame(['Bia'], Lead::query()->where('unidade_id', $this->older->id)->pluck('aluno')->all());
     }
 
+    public function test_rows_with_no_interest_never_become_pending(): void
+    {
+        $path = $this->spreadsheet([
+            ['Caio', '11900000003', '', '', 'Sem Interesse'],
+            ['Eva', '', 'Ensino Fundamental I', '', 'Sem Interesse'],
+        ]);
+
+        $result = app(LegacyLeadImportService::class)->importFile($path, $this->younger->id, fillOnly: true);
+
+        $this->assertSame([], $result['failed_details']);
+        $this->assertSame([], $result['failed_rows']);
+    }
+
     public function test_only_negotiation_requires_student_cycle_and_series_and_scheduled_requires_a_date(): void
     {
         $path = $this->spreadsheet([

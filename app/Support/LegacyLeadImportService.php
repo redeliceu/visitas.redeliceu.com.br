@@ -526,6 +526,25 @@ class LegacyLeadImportService
                 }
             }
 
+            // Linhas com STATUS "Sem Interesse" não geram pendência, qualquer que seja o motivo.
+            $ignored = [];
+            $result['failed_details'] = array_values(array_filter(
+                $result['failed_details'],
+                function (array $detail) use (&$ignored): bool {
+                    if ($this->normalizeLabel((string) ($detail['status'] ?? '')) !== $this->normalizeLabel('Sem Interesse')) {
+                        return true;
+                    }
+
+                    $ignored[] = "Linha {$detail['linha']}: ";
+
+                    return false;
+                },
+            ));
+            $result['failed_rows'] = array_values(array_filter(
+                $result['failed_rows'],
+                fn (string $text): bool => ! collect($ignored)->contains(fn (string $prefix): bool => str_starts_with($text, $prefix)),
+            ));
+
             return $result;
         };
 
