@@ -6893,3 +6893,25 @@
 .fd-classes li.match b {
     color: #1d8a4e;
 }
+
+/* Datas das listas: dd/mm/aaaa com dica (Hoje, dia da semana, vencido). */
+.date-cell {
+    display: inline-grid;
+    gap: 1px;
+    white-space: nowrap;
+}
+
+.date-cell small {
+    color: #6b7a95;
+    font-size: 0.72rem;
+}
+
+.date-cell.today small {
+    color: #1d8a4e;
+    font-weight: 700;
+}
+
+.date-cell.late small {
+    color: #a52b39;
+    font-weight: 700;
+}

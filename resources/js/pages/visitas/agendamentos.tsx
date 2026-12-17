@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useState } from 'react';
 import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
+import DateCell from '@/components/visitas/DateCell';
 import FamilyDrawer from '@/components/visitas/FamilyDrawer';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
 import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
@@ -242,10 +243,13 @@ export default function Appointments({
                                             tabIndex={0}
                                         >
                                             <td>
-                                                {appointment.data?.slice(
-                                                    0,
-                                                    10,
-                                                ) || '—'}
+                                                <DateCell
+                                                    overdue={
+                                                        appointment.status ===
+                                                        'Agendado'
+                                                    }
+                                                    value={appointment.data}
+                                                />
                                             </td>
                                             <td>
                                                 {appointment.horario?.slice(
@@ -316,7 +320,7 @@ export default function Appointments({
                                                     aria-label={
                                                         appointment.visita_id
                                                             ? 'Visita já registrada'
-                                                            : 'Transformar em visita'
+                                                            : 'Registrar visita (a família compareceu)'
                                                     }
                                                     className="btn btn-primary es-icon-action"
                                                     disabled={
@@ -336,7 +340,7 @@ export default function Appointments({
                                                             : appointment.status ===
                                                                 'Cancelado'
                                                               ? 'Agendamento cancelado'
-                                                              : 'Transformar em visita'
+                                                              : 'Registrar visita (a família compareceu)'
                                                     }
                                                     type="button"
                                                 >

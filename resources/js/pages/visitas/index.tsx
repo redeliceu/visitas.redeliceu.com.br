@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useState } from 'react';
 import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
+import DateCell from '@/components/visitas/DateCell';
 import FamilyDrawer from '@/components/visitas/FamilyDrawer';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
 import { SheetNotice, useSheetSync } from '@/components/visitas/SheetSync';
@@ -346,7 +347,7 @@ export default function Visits({
                                         tabIndex={0}
                                     >
                                         <td>
-                                            {visit.data?.slice(0, 10) || '—'}
+                                            <DateCell value={visit.data} />
                                         </td>
                                         <td>
                                             {visit.horario?.slice(0, 5) || '—'}
