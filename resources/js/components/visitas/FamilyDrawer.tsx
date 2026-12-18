@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import PhoneCell from '@/components/visitas/PhoneCell';
 import { SheetBadge, useSheetSync } from '@/components/visitas/SheetSync';
 
 /**
@@ -783,16 +784,25 @@ export default function FamilyDrawer({
                                     </form>
                                 ) : (
                                     <dl>
-                                        <Item
-                                            label="Telefone"
-                                            value={file.lead.telefone}
-                                        />
-                                        <Item
-                                            label="Telefone 2"
-                                            value={
-                                                file.lead.telefone_secundario
-                                            }
-                                        />
+                                        <div>
+                                            <dt>Telefone</dt>
+                                            <dd>
+                                                <PhoneCell
+                                                    value={file.lead.telefone}
+                                                />
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt>Telefone 2</dt>
+                                            <dd>
+                                                <PhoneCell
+                                                    value={
+                                                        file.lead
+                                                            .telefone_secundario
+                                                    }
+                                                />
+                                            </dd>
+                                        </div>
                                         <Item
                                             label="E-mail"
                                             value={file.lead.email}

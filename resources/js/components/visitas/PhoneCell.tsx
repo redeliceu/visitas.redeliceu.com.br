@@ -41,6 +41,19 @@ export default function PhoneCell({
 }) {
     const phone = formatPhone(value);
 
+    if (phone.valid && phone.text !== '—') {
+        // Toque para ligar no celular (Fase 5); conversas seguem na SellFlux.
+        return (
+            <a
+                className="phone-cell"
+                href={`tel:+55${phone.text.replace(/\D/g, '')}`}
+                title="Ligar"
+            >
+                {phone.text}
+            </a>
+        );
+    }
+
     if (phone.valid) {
         return <span className="phone-cell">{phone.text}</span>;
     }

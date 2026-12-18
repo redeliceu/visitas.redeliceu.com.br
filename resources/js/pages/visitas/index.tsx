@@ -300,7 +300,7 @@ export default function Visits({
             >
                 {(filteredVisits) => (
                     <div className="es-panel es-table-wrap">
-                        <table className="es-table">
+                        <table className="es-table es-table-cards">
                             <thead>
                                 <tr>
                                     <th>Data</th>
@@ -347,28 +347,36 @@ export default function Visits({
                                         }}
                                         tabIndex={0}
                                     >
-                                        <td>
+                                        <td data-label="Data">
                                             <DateCell value={visit.data} />
                                         </td>
-                                        <td>
+                                        <td data-label="Horário">
                                             {visit.horario?.slice(0, 5) || '—'}
                                         </td>
                                         {selectedUnitId === null &&
                                             units.length > 1 && (
-                                                <td>
+                                                <td data-label="Unidade">
                                                     {visit.unidade?.nome ?? '—'}
                                                 </td>
                                             )}
-                                        <td>{visit.responsavel || '—'}</td>
-                                        <td>{visit.aluno || '—'}</td>
-                                        <td>
+                                        <td className="card-title">
+                                            <strong>
+                                                {visit.responsavel || '—'}
+                                            </strong>
+                                        </td>
+                                        <td data-label="Aluno">
+                                            {visit.aluno || '—'}
+                                        </td>
+                                        <td data-label="Telefone">
                                             <PhoneCell value={visit.telefone} />
                                         </td>
-                                        <td>{visit.vendedor?.nome ?? '—'}</td>
-                                        <td>
+                                        <td data-label="Vendedor">
+                                            {visit.vendedor?.nome ?? '—'}
+                                        </td>
+                                        <td data-label="Status">
                                             <StatusPill status={visit.status} />
                                         </td>
-                                        <td>
+                                        <td data-label="Matrícula">
                                             {visit.matricula_ativa?.turma
                                                 ? `${visit.matricula_ativa.turma.nome} · ${visit.matricula_ativa.turma.periodo}`
                                                 : visit.matricula_ativa
@@ -377,7 +385,7 @@ export default function Visits({
                                                     ? 'Cancelada'
                                                     : '—'}
                                         </td>
-                                        <td>
+                                        <td className="card-actions">
                                             {visit.lead_id !== null && (
                                                 <button
                                                     aria-label="Abrir ficha da família"

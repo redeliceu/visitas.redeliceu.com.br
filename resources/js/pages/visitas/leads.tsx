@@ -486,7 +486,7 @@ export default function Leads({
                 {(filteredLeads) => (
                     <div id="leads-results">
                         <div className="es-panel es-table-wrap es-leads-table-wrap">
-                            <table className="es-table es-leads-table">
+                            <table className="es-table es-leads-table es-table-cards">
                                 <thead>
                                     <tr>
                                         <th>Data</th>
@@ -533,15 +533,17 @@ export default function Leads({
                                             }}
                                             tabIndex={0}
                                         >
-                                            <td>{dateLabel(lead.data)}</td>
+                                            <td data-label="Data">
+                                                {dateLabel(lead.data)}
+                                            </td>
                                             {selectedUnitId === null &&
                                                 units.length > 1 && (
-                                                    <td>
+                                                    <td data-label="Unidade">
                                                         {lead.unidade?.nome ??
                                                             '—'}
                                                     </td>
                                                 )}
-                                            <td>
+                                            <td className="card-title">
                                                 <button
                                                     className="es-lead-name"
                                                     onClick={() =>
@@ -558,18 +560,18 @@ export default function Leads({
                                                     </span>
                                                 </button>
                                             </td>
-                                            <td>
+                                            <td data-label="Contato">
                                                 <PhoneCell
                                                     value={lead.telefone}
                                                 />
                                             </td>
-                                            <td>
+                                            <td data-label="Vendedor">
                                                 {lead.vendedor?.nome ||
                                                     (sellerScoped
                                                         ? 'Fila da unidade'
                                                         : '—')}
                                             </td>
-                                            <td>
+                                            <td data-label="Situação">
                                                 <StatusPill
                                                     status={
                                                         lead.status?.nome ??
@@ -578,8 +580,13 @@ export default function Leads({
                                                 />
                                                 <LeadFlags lead={lead} />
                                             </td>
-                                            <td>{lead.canal_mkt || '—'}</td>
-                                            <td className="es-leads-actions-cell">
+                                            <td
+                                                className="card-optional"
+                                                data-label="Origem"
+                                            >
+                                                {lead.canal_mkt || '—'}
+                                            </td>
+                                            <td className="es-leads-actions-cell card-actions">
                                                 <div
                                                     className={`es-lead-actions${openActionsId === lead.id ? ' is-open' : ''}`}
                                                 >
