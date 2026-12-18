@@ -1,6 +1,6 @@
 import { router, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ListFilters from '@/components/visitas/ListFilters';
 import type { FilterableRecord } from '@/components/visitas/ListFilters';
 import DateCell from '@/components/visitas/DateCell';
@@ -36,7 +36,7 @@ type AppointmentData = {
     observacoes: string;
     status: string;
 };
-type AppointmentView = 'semana' | 'vencidos' | 'todos';
+type AppointmentView = 'hoje' | 'semana' | 'vencidos' | 'todos';
 type Props = {
     auth: Auth;
     appointments: Appointment[];
@@ -93,11 +93,21 @@ export default function Appointments({
     const sheetSync = useSheetSync(form.data.unidade_id);
     // Ordem para o dia a dia: a semana (seg a dom) em ordem; vencidos à parte.
     const [view, setView] = useState<AppointmentView>('semana');
+    // Fase 5: no celular a lista abre na agenda do dia (depois de montar,
+    // para não divergir do HTML do servidor).
+    useEffect(() => {
+        if (window.matchMedia?.('(max-width: 700px)').matches) {
+            setView('hoje');
+        }
+    }, []);
     const views = useMemo(() => {
         const byWhen = (a: Appointment, b: Appointment) =>
             `${a.data ?? ''} ${a.horario ?? ''}`.localeCompare(
                 `${b.data ?? ''} ${b.horario ?? ''}`,
             );
+        const today = appointments
+            .filter((item) => daysFromToday(item.data) === 0)
+            .sort(byWhen);
         const week = appointments
             .filter((item) => isThisWeek(item.data))
             .sort(byWhen);
@@ -109,7 +119,12 @@ export default function Appointments({
             )
             .sort((a, b) => byWhen(b, a));
 
-        return { semana: week, vencidos: overdue, todos: appointments };
+        return {
+            hoje: today,
+            semana: week,
+            vencidos: overdue,
+            todos: appointments,
+        };
     }, [appointments]);
 
     // Para o vendedor, a linha abre a ficha da família (Fase 2).
@@ -224,6 +239,7 @@ export default function Appointments({
             >
                 {(
                     [
+                        ['hoje', 'Hoje'],
                         ['semana', 'Essa semana'],
                         ['vencidos', 'Vencidos'],
                         ['todos', 'Todos'],
@@ -250,7 +266,7 @@ export default function Appointments({
                 {(filteredAppointments) => (
                     <div id="agendamentos-results">
                         <div className="es-panel es-table-wrap">
-                            <table className="es-table">
+                            <table className="es-table es-table-cards">
                                 <thead>
                                     <tr>
                                         <th>Data</th>
@@ -298,7 +314,7 @@ export default function Appointments({
                                             }}
                                             tabIndex={0}
                                         >
-                                            <td>
+                                            <td data-label="Data">
                                                 <DateCell
                                                     overdue={
                                                         appointment.status ===
@@ -307,7 +323,7 @@ export default function Appointments({
                                                     value={appointment.data}
                                                 />
                                             </td>
-                                            <td>
+                                            <td data-label="Horário">
                                                 {appointment.horario?.slice(
                                                     0,
                                                     5,
@@ -315,32 +331,37 @@ export default function Appointments({
                                             </td>
                                             {selectedUnitId === null &&
                                                 units.length > 1 && (
-                                                    <td>
+                                                    <td data-label="Unidade">
                                                         {appointment.unidade
                                                             ?.nome ?? '—'}
                                                     </td>
                                                 )}
-                                            <td>
-                                                {appointment.responsavel || '—'}
+                                            <td className="card-title">
+                                                <strong>
+                                                    {appointment.responsavel ||
+                                                        '—'}
+                                                </strong>
                                             </td>
-                                            <td>{appointment.aluno || '—'}</td>
-                                            <td>
+                                            <td data-label="Aluno">
+                                                {appointment.aluno || '—'}
+                                            </td>
+                                            <td data-label="Telefone">
                                                 <PhoneCell
                                                     value={appointment.telefone}
                                                 />
                                             </td>
                                             {!isSeller && (
-                                                <td>
+                                                <td data-label="Vendedor">
                                                     {appointment.vendedor
                                                         ?.nome ?? '—'}
                                                 </td>
                                             )}
-                                            <td>
+                                            <td data-label="Status">
                                                 <StatusPill
                                                     status={appointment.status}
                                                 />
                                             </td>
-                                            <td>
+                                            <td className="card-actions">
                                                 {appointment.status ===
                                                     'Agendado' &&
                                                     appointment.visita_id ===

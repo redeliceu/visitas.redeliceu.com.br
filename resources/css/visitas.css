@@ -7119,3 +7119,161 @@
     font-size: 0.85rem;
     font-weight: 600;
 }
+
+/* Fase 5 (celular): telefone com toque para ligar. */
+a.phone-cell {
+    color: inherit;
+    text-decoration: none;
+}
+
+a.phone-cell:hover {
+    text-decoration: underline;
+}
+
+/*
+ * Fase 5 (celular): listas de Leads, Agendamentos e Visitas viram cartões.
+ * No computador a tabela continua igual; a célula .card-title é o topo do
+ * cartão, .card-actions o rodapé e .card-optional some no celular.
+ */
+@media (max-width: 700px) {
+    .es-table-wrap:has(> .es-table-cards) {
+        overflow: visible;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        padding: 0;
+    }
+
+    .es-table.es-table-cards,
+    .es-table.es-table-cards tbody {
+        display: block;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .es-table.es-table-cards thead {
+        display: none;
+    }
+
+    .es-table.es-table-cards tbody tr {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px 12px;
+        margin-bottom: 10px;
+        padding: 12px 14px;
+        border: 1px solid #dde5ef;
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 1px 2px rgb(16 42 76 / 6%);
+    }
+
+    .es-table.es-table-cards tbody td {
+        display: block;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        font-size: 0.9rem;
+        overflow-wrap: anywhere;
+    }
+
+    .es-table.es-table-cards td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: 2px;
+        color: #7b8ea3;
+        font-size: 0.68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+    }
+
+    .es-table.es-table-cards td.card-title {
+        grid-column: 1 / -1;
+        order: -1;
+        font-size: 1rem;
+    }
+
+    .es-table.es-table-cards td.card-actions {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-top: 8px;
+        border-top: 1px solid #eef2f7;
+    }
+
+    .es-table.es-table-cards td.card-actions .btn {
+        min-height: 40px;
+    }
+
+    .es-table.es-table-cards td.card-optional {
+        display: none;
+    }
+
+    .es-table.es-table-cards td.es-empty {
+        grid-column: 1 / -1;
+        text-align: center;
+    }
+
+    .es-table.es-table-cards td[data-label='Situação'] .lead-flag {
+        margin: 4px 4px 0 0;
+    }
+
+    .es-table.es-table-cards a.phone-cell {
+        color: #1f5fbf;
+        font-weight: 700;
+        text-decoration: underline;
+    }
+}
+
+/* Fase 5 (celular): ficha da família em tela cheia, dados de contato antes do histórico. */
+@media (max-width: 700px) {
+    .fd-panel {
+        width: 100%;
+        gap: 12px;
+        padding: 0 14px 24px;
+        box-shadow: none;
+    }
+
+    .fd-head {
+        margin: 0 -14px;
+        padding: 14px 14px 10px;
+    }
+
+    .fd-head h2 {
+        font-size: 1.15rem;
+    }
+
+    .fd-path li {
+        flex: 1 1 30%;
+        padding: 6px 4px;
+        font-size: 0.7rem;
+    }
+
+    .fd-actions .btn {
+        flex: 1 1 calc(50% - 8px);
+        min-height: 44px;
+    }
+
+    .fd-side {
+        order: -1;
+    }
+
+    .fd-side a.phone-cell {
+        color: #1f5fbf;
+        font-weight: 700;
+        text-decoration: underline;
+    }
+
+    .fd-form input,
+    .fd-form select,
+    .fd-form textarea,
+    .fd-edit input,
+    .fd-edit select {
+        min-height: 44px;
+        font-size: 16px;
+    }
+
+    .lead-flag-toggle {
+        min-height: 40px;
+    }
+}
