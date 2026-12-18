@@ -7057,3 +7057,65 @@
 .check-actions {
     white-space: nowrap;
 }
+
+/* Marcações da lead (D-066): Negociando, Não Responde, rematrícula e motivo de perda. */
+.lead-flag {
+    display: inline-block;
+    margin: 2px 0 0 4px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #e6ecf8;
+    color: #244b9b;
+    font-size: 0.7rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.lead-flag.warn {
+    background: #fff3d6;
+    color: #76500b;
+}
+
+.fd-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+}
+
+.fd-tags .lead-flag {
+    margin: 0;
+}
+
+.lead-flag-toggle {
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px dashed #9fb3d1;
+    border-radius: 99px;
+    background: #fff;
+    color: #244b9b;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.lead-flag-toggle[aria-pressed='true'] {
+    border-style: solid;
+    border-color: #244b9b;
+    background: #e6ecf8;
+}
+
+.lead-flag-toggle.warn[aria-pressed='true'] {
+    border-color: #76500b;
+    background: #fff3d6;
+    color: #76500b;
+}
+
+.lead-flag-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+}

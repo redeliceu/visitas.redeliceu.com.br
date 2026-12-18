@@ -5,9 +5,9 @@ export default function StatusPill({ status }: Props) {
     const color =
         normalized === 'Matriculado'
             ? 'green'
-            : normalized === 'Em Atendimento'
+            : ['Em Atendimento', 'Em contato'].includes(normalized)
               ? 'blue'
-              : normalized === 'Agendado'
+              : ['Agendado', 'Visita agendada'].includes(normalized)
                 ? 'purple'
                 : normalized === 'Compareceu'
                   ? 'blue'

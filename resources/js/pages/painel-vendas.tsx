@@ -22,8 +22,7 @@ type Seller = {
     leads: number;
     status_counts: Record<number, number>;
     follow_up_counts: {
-        atendendo: number;
-        em_negociacao: number;
+        em_contato: number;
         agendado: number;
     };
     metrics: Omit<Metrics, 'label'>;
@@ -359,9 +358,8 @@ export default function SalesDashboard({
                                 <thead>
                                     <tr>
                                         <th>Vendedor</th>
-                                        <th>Atendendo</th>
-                                        <th>Em negociação</th>
-                                        <th>Agendado</th>
+                                        <th>Em contato</th>
+                                        <th>Visita agendada</th>
                                         <th>Matrículas</th>
                                     </tr>
                                 </thead>
@@ -407,13 +405,7 @@ export default function SalesDashboard({
                                             <td>
                                                 {
                                                     seller.follow_up_counts
-                                                        .atendendo
-                                                }
-                                            </td>
-                                            <td>
-                                                {
-                                                    seller.follow_up_counts
-                                                        .em_negociacao
+                                                        .em_contato
                                                 }
                                             </td>
                                             <td>

@@ -40,8 +40,8 @@ class SellerScopeTest extends TestCase
         parent::setUp();
 
         $this->unit = Unidade::query()->create(['nome' => 'Unidade Centro']);
-        $this->status = LeadStatus::query()->create(['nome' => 'Atendendo', 'ordem' => 1]);
-        LeadStatus::query()->create(['nome' => 'Agendado', 'ordem' => 2]);
+        $this->status = LeadStatus::query()->create(['nome' => 'Em contato', 'ordem' => 1]);
+        LeadStatus::query()->create(['nome' => 'Visita agendada', 'ordem' => 2]);
         [$this->alice, $this->aliceSeller] = $this->seller('Alice');
         [$this->bruno, $this->brunoSeller] = $this->seller('Bruno');
     }

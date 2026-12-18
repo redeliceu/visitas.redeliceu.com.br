@@ -7,6 +7,7 @@ use App\Models\LeadStatus;
 use App\Models\SellfluxAtendente;
 use App\Models\Unidade;
 use App\Support\LeadAssignment;
+use App\Support\LeadStatuses;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -24,7 +25,7 @@ class SellFluxSellerSync
     public const REASON = 'Vínculo automático pela SellFlux';
 
     /** Leads in these situations are never looked up (D-039). */
-    public const EXCLUDED_STATUSES = ['Matriculado', 'Aluno', 'Rematrícula', 'Perdido', 'Sem Interesse'];
+    public const EXCLUDED_STATUSES = [LeadStatuses::MATRICULADO, LeadStatuses::PERDIDO, 'Aluno', 'Rematrícula', 'Sem Interesse'];
 
     public const REASON_PREVIOUS = 'Vínculo automático pela SellFlux (atendimento anterior)';
 

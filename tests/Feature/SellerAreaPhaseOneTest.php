@@ -40,7 +40,7 @@ class SellerAreaPhaseOneTest extends TestCase
         // Ordem alfabética: Alpha antes de Beta.
         $this->beta = Unidade::query()->create(['nome' => 'Colégio Beta']);
         $this->alpha = Unidade::query()->create(['nome' => 'Colégio Alpha']);
-        $this->status = LeadStatus::query()->create(['nome' => 'Atendendo', 'ordem' => 1]);
+        $this->status = LeadStatus::query()->create(['nome' => 'Em contato', 'ordem' => 1]);
         $this->seller = User::factory()->create(['role' => User::ROLE_ATENDIMENTO]);
         $this->seller->unidades()->attach([$this->alpha->id, $this->beta->id]);
         $this->alphaSeller = Vendedor::query()->create([

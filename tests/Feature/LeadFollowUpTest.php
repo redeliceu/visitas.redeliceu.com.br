@@ -39,7 +39,7 @@ class LeadFollowUpTest extends TestCase
         parent::setUp();
 
         $this->unit = Unidade::query()->create(['nome' => 'Unidade Centro']);
-        $this->status = LeadStatus::query()->create(['nome' => 'Atendendo', 'ordem' => 1]);
+        $this->status = LeadStatus::query()->create(['nome' => 'Em contato', 'ordem' => 1]);
         [$this->alice, $this->aliceSeller] = $this->seller('Alice');
         [$this->bruno, $this->brunoSeller] = $this->seller('Bruno');
     }
@@ -234,7 +234,7 @@ class LeadFollowUpTest extends TestCase
 
     public function test_panel_schedules_a_visit_and_stays_on_the_page(): void
     {
-        $scheduled = LeadStatus::query()->create(['nome' => 'Agendado', 'ordem' => 2]);
+        $scheduled = LeadStatus::query()->create(['nome' => 'Visita agendada', 'ordem' => 2]);
         $lead = $this->lead($this->aliceSeller);
 
         // From the seller panel (D-032): back to the panel instead of Agendamentos.

@@ -65,6 +65,10 @@ type Lead = FilterableRecord & {
     visitas: Visit[];
     status: { id: number; nome: string } | null;
     status_id: number | null;
+    negociando: boolean;
+    nao_responde: boolean;
+    tipo_matricula: string | null;
+    motivo_perda: string | null;
     status_histories: StatusHistory[];
     edit_histories: EditHistory[];
     email: string | null;
@@ -100,6 +104,10 @@ type LeadData = {
     canal_mkt: string;
     canal_contato: string;
     status_id: string;
+    negociando: boolean;
+    nao_responde: boolean;
+    tipo_matricula: string;
+    motivo_perda: string;
     retorno_data: string;
     observacoes: string;
     data_matricula: string;
@@ -117,6 +125,7 @@ type Props = {
     series: Array<{ id: number; nome: string }>;
     cycles: Array<{ id: number; nome: string }>;
     shifts: Array<{ id: number; nome: string }>;
+    motivosPerda: string[];
 };
 
 type LeadEditTab = 'contato' | 'aluno' | 'funil';
@@ -138,6 +147,10 @@ const emptyLead: LeadData = {
     canal_mkt: '',
     canal_contato: '',
     status_id: '',
+    negociando: false,
+    nao_responde: false,
+    tipo_matricula: '',
+    motivo_perda: '',
     retorno_data: '',
     observacoes: '',
     data_matricula: '',
@@ -154,6 +167,26 @@ function dateLabel(value: string | null | undefined): string {
     );
 }
 
+/** Marcações da lead ao lado da situação (D-066). */
+function LeadFlags({ lead }: { lead: Lead }) {
+    const flags = [
+        lead.negociando && 'Negociando',
+        lead.nao_responde && 'Não Responde',
+        lead.tipo_matricula === 'rematricula' && 'Rematrícula',
+        lead.tipo_matricula === 'aluno' && 'Já é aluno',
+        lead.motivo_perda,
+    ].filter((flag): flag is string => Boolean(flag));
+
+    return flags.map((flag) => (
+        <span
+            className={`lead-flag${flag === 'Não Responde' ? ' warn' : ''}`}
+            key={flag}
+        >
+            {flag}
+        </span>
+    ));
+}
+
 export default function Leads({
     auth,
     leads,
@@ -166,6 +199,7 @@ export default function Leads({
     series,
     cycles,
     shifts,
+    motivosPerda,
 }: Props) {
     const [transferring, setTransferring] = useState<Lead | null>(null);
     const transferForm = useForm({ vendedor_id: '', motivo: '' });
@@ -181,6 +215,10 @@ export default function Leads({
     // D-061/D-060: unidade travada para o vendedor e campos da planilha marcados.
     const isSeller = auth.user?.role === 'atendimento';
     const leadSheetSync = useSheetSync(leadForm.data.unidade_id);
+    // D-066: marcações e motivo conforme a situação escolhida.
+    const selectedStatusName = statuses.find(
+        (status) => String(status.id) === leadForm.data.status_id,
+    )?.nome;
     const scheduleSheetSync = useSheetSync(scheduling?.unidade_id);
 
     // Deep link from the seller panel: /leads?lead=ID&acao=editar|agendar|detalhes
@@ -291,6 +329,10 @@ export default function Leads({
                       status_id: lead.status_id
                           ? String(lead.status_id)
                           : String(defaultStatus),
+                      negociando: Boolean(lead.negociando),
+                      nao_responde: Boolean(lead.nao_responde),
+                      tipo_matricula: lead.tipo_matricula ?? '',
+                      motivo_perda: lead.motivo_perda ?? '',
                       retorno_data: lead.retorno_data?.slice(0, 10) ?? '',
                       observacoes: lead.observacoes ?? '',
                       data_matricula: lead.data_matricula?.slice(0, 10) ?? '',
@@ -534,6 +576,7 @@ export default function Leads({
                                                         'Novo'
                                                     }
                                                 />
+                                                <LeadFlags lead={lead} />
                                             </td>
                                             <td>{lead.canal_mkt || '—'}</td>
                                             <td className="es-leads-actions-cell">
@@ -1221,6 +1264,92 @@ export default function Leads({
                                         ))}
                                     </select>
                                 </Field>
+                                {selectedStatusName === 'Em contato' && (
+                                    <div className="lead-flag-fields">
+                                        <label>
+                                            <input
+                                                checked={
+                                                    leadForm.data.negociando
+                                                }
+                                                onChange={(event) =>
+                                                    leadForm.setData(
+                                                        'negociando',
+                                                        event.target.checked,
+                                                    )
+                                                }
+                                                type="checkbox"
+                                            />{' '}
+                                            Negociando
+                                        </label>
+                                        <label>
+                                            <input
+                                                checked={
+                                                    leadForm.data.nao_responde
+                                                }
+                                                onChange={(event) =>
+                                                    leadForm.setData(
+                                                        'nao_responde',
+                                                        event.target.checked,
+                                                    )
+                                                }
+                                                type="checkbox"
+                                            />{' '}
+                                            Não Responde
+                                        </label>
+                                    </div>
+                                )}
+                                {selectedStatusName === 'Matriculado' && (
+                                    <Field
+                                        error={leadForm.errors.tipo_matricula}
+                                        label="Tipo de matrícula"
+                                    >
+                                        <select
+                                            onChange={(event) =>
+                                                leadForm.setData(
+                                                    'tipo_matricula',
+                                                    event.target.value,
+                                                )
+                                            }
+                                            value={leadForm.data.tipo_matricula}
+                                        >
+                                            <option value="">
+                                                Matrícula nova
+                                            </option>
+                                            <option value="rematricula">
+                                                Rematrícula
+                                            </option>
+                                            <option value="aluno">
+                                                Já é aluno
+                                            </option>
+                                        </select>
+                                    </Field>
+                                )}
+                                {selectedStatusName === 'Perdido' && (
+                                    <Field
+                                        error={leadForm.errors.motivo_perda}
+                                        label="Motivo da perda (opcional)"
+                                    >
+                                        <select
+                                            onChange={(event) =>
+                                                leadForm.setData(
+                                                    'motivo_perda',
+                                                    event.target.value,
+                                                )
+                                            }
+                                            value={leadForm.data.motivo_perda}
+                                        >
+                                            <option value="">Sem motivo</option>
+                                            {motivosPerda.map((reason) => (
+                                                <option
+                                                    key={reason}
+                                                    value={reason}
+                                                >
+                                                    {reason}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </Field>
+                                )}
                                 <Field
                                     error={leadForm.errors.retorno_data}
                                     label="Data de retorno"

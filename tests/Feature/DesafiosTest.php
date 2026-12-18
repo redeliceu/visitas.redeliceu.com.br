@@ -568,7 +568,7 @@ class DesafiosTest extends TestCase
     public function test_spreadsheet_leads_marked_as_enrolled_count_by_enrollment_date(): void
     {
         $matriculado = LeadStatus::query()->create(['nome' => 'Matriculado', 'ativo' => true, 'ordem' => 11]);
-        $atendendo = LeadStatus::query()->create(['nome' => 'Atendendo', 'ativo' => true, 'ordem' => 2]);
+        $atendendo = LeadStatus::query()->create(['nome' => 'Em contato', 'ativo' => true, 'ordem' => 2]);
         $ana = Vendedor::query()->create(['unidade_id' => $this->norte->id, 'nome' => 'Ana']);
         $desafio = $this->challenge(Desafio::TIPO_MAIS_MATRICULAS);
 

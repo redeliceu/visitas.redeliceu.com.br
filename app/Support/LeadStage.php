@@ -3,9 +3,8 @@
 namespace App\Support;
 
 /**
- * Etapas do vendedor (estudo da área do vendedor): as 12 situações atuais
- * agrupadas em 6 etapas, sem migration. A troca real das situações fica para
- * a Fase 4; até lá, a ficha da família e o funil usam este agrupamento.
+ * Etapas do vendedor: desde a Fase 4 (D-066) as 6 etapas são as próprias
+ * situações da lead; os nomes antigos continuam mapeados para o histórico.
  */
 final class LeadStage
 {
@@ -26,13 +25,17 @@ final class LeadStage
         self::NOVO => 'Novo',
         self::CONTATO => 'Em contato',
         self::AGENDADO => 'Visita agendada',
-        self::VISITOU => 'Visitou',
+        self::VISITOU => 'Compareceu',
         self::MATRICULADO => 'Matriculado',
     ];
 
     public const LABELS = self::PATH + [self::PERDIDO => 'Perdido'];
 
     private const BY_STATUS = [
+        // Situações da D-066.
+        'Em contato' => self::CONTATO,
+        'Visita agendada' => self::AGENDADO,
+        // Situações antigas (histórico e planilha).
         'Novo' => self::NOVO,
         'Atendendo' => self::CONTATO,
         'Em Negociação' => self::CONTATO,

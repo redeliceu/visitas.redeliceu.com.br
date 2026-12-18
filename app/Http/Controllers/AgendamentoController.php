@@ -8,6 +8,7 @@ use App\Models\Unidade;
 use App\Models\User;
 use App\Models\Vendedor;
 use App\Models\Visita;
+use App\Support\LeadStatuses;
 use App\Support\SellerScope;
 use App\Support\UnitAccess;
 use Illuminate\Database\Eloquent\Builder;
@@ -111,7 +112,7 @@ class AgendamentoController extends Controller
                     ->lockForUpdate()
                     ->first();
                 $scheduledStatusId = LeadStatus::query()
-                    ->where('nome', 'Agendado')
+                    ->where('nome', LeadStatuses::VISITA_AGENDADA)
                     ->value('id');
 
                 if (

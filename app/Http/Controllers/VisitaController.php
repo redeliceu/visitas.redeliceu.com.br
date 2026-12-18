@@ -11,6 +11,7 @@ use App\Models\Unidade;
 use App\Models\User;
 use App\Models\Vendedor;
 use App\Models\Visita;
+use App\Support\LeadStatuses;
 use App\Support\SellerScope;
 use App\Support\UnitAccess;
 use Illuminate\Database\Eloquent\Builder;
@@ -357,7 +358,7 @@ class VisitaController extends Controller
                         'visita_id' => null,
                         'status' => 'Agendado',
                     ]);
-                    $this->updateLeadStatusForAppointment($appointment, 'Agendado');
+                    $this->updateLeadStatusForAppointment($appointment, LeadStatuses::VISITA_AGENDADA);
                 });
 
             $lockedVisit->delete();

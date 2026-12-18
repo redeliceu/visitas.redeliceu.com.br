@@ -30,6 +30,10 @@ type FamilyFile = {
         unidade: string | null;
         vendedor: string | null;
         status: string | null;
+        negociando: boolean;
+        nao_responde: boolean;
+        tipo_matricula: string | null;
+        motivo_perda: string | null;
         serie: string | null;
         ciclo: string | null;
         turno: string | null;
@@ -60,9 +64,14 @@ type FamilyFile = {
         da_serie: boolean;
     }[];
     canClaim: boolean;
-    options: { series: Option[]; shifts: Option[]; statuses: Option[] };
+    options: {
+        series: Option[];
+        shifts: Option[];
+        statuses: Option[];
+        motivosPerda: string[];
+    };
 };
-type Panel = null | 'contact' | 'schedule' | 'enroll' | 'edit';
+type Panel = null | 'contact' | 'schedule' | 'enroll' | 'edit' | 'lose';
 
 const pathOrder = ['novo', 'contato', 'agendado', 'visitou', 'matriculado'];
 
@@ -99,6 +108,7 @@ export default function FamilyDrawer({
     const [contact, setContact] = useState({ texto: '', proximo_retorno: '' });
     const [schedule, setSchedule] = useState({ data: '', horario: '' });
     const [classId, setClassId] = useState('');
+    const [lossReason, setLossReason] = useState('');
     const [edit, setEdit] = useState<Record<string, string>>({});
     const sheetSync = useSheetSync(file?.lead.unidade_id);
 
@@ -250,7 +260,8 @@ export default function FamilyDrawer({
             case 'perdido':
                 return {
                     label: 'Reabrir',
-                    run: () => updateLead({ status_id: statusId('Atendendo') }),
+                    run: () =>
+                        updateLead({ status_id: statusId('Em contato') }),
                 };
             default:
                 return null;
@@ -344,9 +355,54 @@ export default function FamilyDrawer({
                         </ol>
                         {file.stage === 'perdido' && (
                             <p className="fd-lost">
-                                Família marcada como perdida ({file.lead.status}
-                                ).
+                                Família marcada como perdida
+                                {file.lead.motivo_perda
+                                    ? ` · ${file.lead.motivo_perda}`
+                                    : ''}
+                                .
                             </p>
+                        )}
+                        {file.stage === 'matriculado' &&
+                            file.lead.tipo_matricula && (
+                                <p className="fd-tags">
+                                    <span className="lead-flag">
+                                        {file.lead.tipo_matricula === 'aluno'
+                                            ? 'Já é aluno'
+                                            : 'Rematrícula'}
+                                    </span>
+                                </p>
+                            )}
+                        {file.stage === 'contato' && (
+                            <div
+                                aria-label="Marcações da família"
+                                className="fd-tags"
+                                role="group"
+                            >
+                                {(
+                                    [
+                                        ['negociando', 'Negociando'],
+                                        ['nao_responde', 'Não Responde'],
+                                    ] as const
+                                ).map(([key, label]) => (
+                                    <button
+                                        aria-pressed={file.lead[key]}
+                                        className={`lead-flag-toggle${key === 'nao_responde' ? ' warn' : ''}`}
+                                        disabled={busy}
+                                        key={key}
+                                        onClick={() =>
+                                            updateLead({
+                                                [key]: file.lead[key]
+                                                    ? '0'
+                                                    : '1',
+                                            })
+                                        }
+                                        type="button"
+                                    >
+                                        {file.lead[key] ? '✓ ' : '+ '}
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
                         )}
 
                         <div className="fd-actions">
@@ -410,11 +466,10 @@ export default function FamilyDrawer({
                                 <button
                                     className="btn btn-secondary fd-danger"
                                     disabled={busy}
-                                    onClick={() =>
-                                        updateLead({
-                                            status_id: statusId('Perdido'),
-                                        })
-                                    }
+                                    onClick={() => {
+                                        setLossReason('');
+                                        setPanel('lose');
+                                    }}
                                     type="button"
                                 >
                                     Marcar como perdida
@@ -501,6 +556,45 @@ export default function FamilyDrawer({
                                 </label>
                                 <FormButtons
                                     busy={busy}
+                                    onCancel={() => setPanel(null)}
+                                />
+                            </form>
+                        )}
+                        {panel === 'lose' && (
+                            <form
+                                className="fd-form"
+                                onSubmit={(event) => {
+                                    event.preventDefault();
+                                    updateLead({
+                                        status_id: statusId('Perdido'),
+                                        motivo_perda: lossReason,
+                                    });
+                                }}
+                            >
+                                <label>
+                                    Motivo da perda (opcional)
+                                    <select
+                                        onChange={(event) =>
+                                            setLossReason(event.target.value)
+                                        }
+                                        value={lossReason}
+                                    >
+                                        <option value="">Sem motivo</option>
+                                        {file.options.motivosPerda.map(
+                                            (reason) => (
+                                                <option
+                                                    key={reason}
+                                                    value={reason}
+                                                >
+                                                    {reason}
+                                                </option>
+                                            ),
+                                        )}
+                                    </select>
+                                </label>
+                                <FormButtons
+                                    busy={busy}
+                                    label="Marcar como perdida"
                                     onCancel={() => setPanel(null)}
                                 />
                             </form>

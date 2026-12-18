@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class SellerPanelService
 {
-    private const FOLLOW_UP_STATUSES = ['Atendendo', 'Em Negociação', 'Agendado'];
+    private const FOLLOW_UP_STATUSES = [LeadStatuses::EM_CONTATO, LeadStatuses::VISITA_AGENDADA];
 
     private const AGENDA_DAYS = 7;
 

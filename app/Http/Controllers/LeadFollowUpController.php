@@ -8,6 +8,7 @@ use App\Models\LeadHistory;
 use App\Models\LeadStatus;
 use App\Models\User;
 use App\Support\LeadAssignment;
+use App\Support\LeadStatuses;
 use App\Support\SellerScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -100,15 +101,15 @@ class LeadFollowUpController extends Controller
     }
 
     /**
-     * Lead em "Novo" passa para "Atendendo" ao ter o 1º contato registrado.
+     * Lead em "Novo" passa para "Em contato" ao ter o 1º contato registrado.
      */
     private function moveOutOfNew(Lead $lead): void
     {
-        $statuses = LeadStatus::query()->whereIn('nome', ['Novo', 'Atendendo'])->pluck('id', 'nome');
+        $statuses = LeadStatus::query()->whereIn('nome', [LeadStatuses::NOVO, LeadStatuses::EM_CONTATO])->pluck('id', 'nome');
 
-        if ($statuses->has('Atendendo') && $lead->status_id === $statuses->get('Novo')) {
+        if ($statuses->has(LeadStatuses::EM_CONTATO) && $lead->status_id === $statuses->get(LeadStatuses::NOVO)) {
             // O histórico de situação é gravado pelo próprio modelo.
-            $lead->update(['status_id' => $statuses->get('Atendendo')]);
+            $lead->update(['status_id' => $statuses->get(LeadStatuses::EM_CONTATO)]);
         }
     }
 
