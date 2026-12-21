@@ -94,6 +94,8 @@ class LeadFollowUpTest extends TestCase
 
     public function test_queue_lead_note_by_seller_claims_it_and_by_gestor_has_no_seller(): void
     {
+        // Assumir lead fica desligado por padrão (config/visitas.php).
+        config(['visitas.lead_claim' => true]);
         $sellerQueue = $this->lead(null);
         $gestorQueue = $this->lead(null);
         $gestor = User::factory()->create(['role' => User::ROLE_GESTOR]);

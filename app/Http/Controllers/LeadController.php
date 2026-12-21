@@ -105,6 +105,12 @@ class LeadController extends Controller
             $data['vendedor_id'] ?? null,
         );
 
+        // Vendedor editando lead da fila não fica com ela enquanto o Assumir
+        // estiver desativado: a atribuição vem da planilha (config/visitas.php).
+        if ($lead->vendedor_id === null && $this->sellerScope->applies($user) && ! config('visitas.lead_claim')) {
+            $data['vendedor_id'] = null;
+        }
+
         DB::transaction(function () use ($lead, $data, $user): void {
             $lockedLead = Lead::query()->lockForUpdate()->findOrFail($lead->id);
             $original = $lockedLead->getRawOriginal();
@@ -186,7 +192,9 @@ class LeadController extends Controller
         DB::transaction(function () use ($lead, $data, $user): void {
             $lockedLead = Lead::query()->lockForUpdate()->findOrFail($lead->id);
 
-            if ($lockedLead->vendedor_id === null) {
+            // Agendar uma lead da fila a atribui ao vendedor; desativado por
+            // enquanto, a atribuição vem da planilha (config/visitas.php).
+            if ($lockedLead->vendedor_id === null && config('visitas.lead_claim')) {
                 $ownSellerId = $this->sellerScope->resolveSellerId($user, $lockedLead->unidade_id, null);
 
                 if ($ownSellerId !== null) {
@@ -262,6 +270,8 @@ class LeadController extends Controller
 
     public function claim(Request $request, Lead $lead): RedirectResponse
     {
+        // Desativado por enquanto: a atribuição vem da planilha (config/visitas.php).
+        abort_unless(config('visitas.lead_claim'), 404);
         $user = $request->user();
         abort_unless($user instanceof User, 401);
         abort_unless($this->sellerScope->applies($user), 403);

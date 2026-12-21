@@ -112,6 +112,8 @@ class SellerScopeTest extends TestCase
 
     public function test_seller_claims_a_queue_lead_and_the_assignment_is_recorded(): void
     {
+        // Assumir lead fica desligado por padrão (config/visitas.php).
+        config(['visitas.lead_claim' => true]);
         $queue = $this->lead('Família na fila', null);
 
         $this->actingAs($this->alice)
@@ -128,8 +130,38 @@ class SellerScopeTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_claim_disabled_keeps_queue_leads_without_seller(): void
+    {
+        $queue = $this->lead('Família na fila', null);
+
+        $this->actingAs($this->alice)
+            ->post(route('leads.claim', $queue))
+            ->assertNotFound();
+        $this->actingAs($this->alice)
+            ->put(route('leads.update', $queue), $this->leadPayload($queue, ['observacoes' => 'Primeiro contato']))
+            ->assertSessionHasNoErrors();
+        $this->actingAs($this->alice)
+            ->post(route('leads.follow-ups.store', $queue), ['texto' => 'Liguei para a família.'])
+            ->assertSessionHasNoErrors();
+        $this->actingAs($this->alice)
+            ->post(route('leads.schedule', $queue), ['data' => '2026-12-01', 'horario' => '09:00'])
+            ->assertRedirect();
+
+        // A atribuição de vendedor vem só da planilha por enquanto.
+        $this->assertNull($queue->fresh()->vendedor_id);
+        $this->assertSame('Primeiro contato', $queue->fresh()->observacoes);
+        $this->assertSame(1, $queue->followUps()->count());
+        $this->assertSame(1, $queue->agendamentos()->count());
+
+        $this->actingAs($this->alice)
+            ->get(route('home'))
+            ->assertInertia(fn (Assert $page) => $page->where('features.leadClaim', false));
+    }
+
     public function test_working_on_a_queue_lead_assigns_it_to_the_seller(): void
     {
+        // Assumir lead fica desligado por padrão (config/visitas.php).
+        config(['visitas.lead_claim' => true]);
         $queue = $this->lead('Família na fila', null);
 
         $this->actingAs($this->alice)

@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -491,6 +491,12 @@ export default function SellerPanel({
         },
     ];
 
+    // Assumir lead desativado por enquanto: a atribuição vem da planilha.
+    const claimEnabled = Boolean(
+        (usePage().props as { features?: { leadClaim?: boolean } }).features
+            ?.leadClaim,
+    );
+
     function claim(leadId: number) {
         router.post(`/leads/${leadId}/claim`, {}, { preserveScroll: true });
     }
@@ -658,7 +664,9 @@ export default function SellerPanel({
                             </span>
                         </div>
                         <p className="sp-card-sub">
-                            Sem vendedor. O primeiro a assumir fica com o lead.
+                            {claimEnabled
+                                ? 'Sem vendedor. O primeiro a assumir fica com o lead.'
+                                : 'Sem vendedor. A atribuição vem da planilha.'}
                         </p>
                         {queueShown.length ? (
                             <ul className="sp-queue-list">
@@ -683,13 +691,15 @@ export default function SellerPanel({
                                                     .join(' · ')}
                                             </span>
                                         </div>
-                                        <button
-                                            className="sp-btn sp-btn-outline"
-                                            onClick={() => claim(lead.id)}
-                                            type="button"
-                                        >
-                                            Assumir
-                                        </button>
+                                        {claimEnabled && (
+                                            <button
+                                                className="sp-btn sp-btn-outline"
+                                                onClick={() => claim(lead.id)}
+                                                type="button"
+                                            >
+                                                Assumir
+                                            </button>
+                                        )}
                                     </li>
                                 ))}
                             </ul>

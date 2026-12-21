@@ -104,7 +104,7 @@ class FamilyFileService
             ],
             'timeline' => $this->timeline($lead),
             'classes' => $this->classes($lead),
-            'canClaim' => $lead->vendedor_id === null,
+            'canClaim' => config('visitas.lead_claim') && $lead->vendedor_id === null,
             'options' => [
                 'series' => Serie::query()->where('ativo', true)->orderBy('nome')->get(['id', 'nome']),
                 'shifts' => Turno::query()->where('ativo', true)->orderBy('nome')->get(['id', 'nome']),

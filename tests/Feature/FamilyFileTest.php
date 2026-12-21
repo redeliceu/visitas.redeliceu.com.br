@@ -84,11 +84,16 @@ class FamilyFileTest extends TestCase
 
         $this->actingAs($this->seller)->getJson(route('leads.ficha', $lead))->assertNotFound();
 
-        // Lead da fila (sem vendedor) abre, para o vendedor poder assumir.
+        // Lead da fila (sem vendedor) abre; o botão Assumir só aparece com
+        // o recurso ligado (config/visitas.php).
         $queue = $this->lead('Novo', null);
         $this->actingAs($this->seller)
             ->getJson(route('leads.ficha', $queue))
             ->assertOk()
+            ->assertJsonPath('canClaim', false);
+        config(['visitas.lead_claim' => true]);
+        $this->actingAs($this->seller)
+            ->getJson(route('leads.ficha', $queue))
             ->assertJsonPath('canClaim', true);
     }
 
