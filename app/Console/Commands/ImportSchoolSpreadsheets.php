@@ -9,6 +9,7 @@ use App\Support\GoogleSheets\GoogleDriveClient;
 use App\Support\GoogleSheets\GoogleDriveRequestFailed;
 use App\Support\LegacyImportReport;
 use App\Support\LegacyLeadImportService;
+use App\Support\SheetSnapshot;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -183,7 +184,7 @@ class ImportSchoolSpreadsheets extends Command
     /**
      * Third item: a message the sales team can act on when the whole unit failed.
      *
-     * @return array{0: string, 1: array{created: int, updated: int, sellers_created: int, sellers_changed: int, appointments_created: int, appointments_updated: int, visits_created: int, visits_updated: int, imported_without_date: int, imported_without_contact: int, other_unit: int, failed_rows: list<string>, failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>, raw_value_warnings: list<string>, unmatched_series: array<string, int>, sheet_enrollments: list<string|null>}|null, 2: string|null}
+     * @return array{0: string, 1: array{created: int, updated: int, sellers_created: int, sellers_changed: int, appointments_created: int, appointments_updated: int, visits_created: int, visits_updated: int, imported_without_date: int, imported_without_contact: int, other_unit: int, failed_rows: list<string>, failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>, raw_value_warnings: list<string>, unmatched_series: array<string, int>, sheet_enrollments: list<string|null>, sheet_rows: list<array{linha: int, data_contato: string|null, data_visita: string|null, vendedor_id: int|null, contato: string|null, aluno: string|null, status: string|null}>}|null, 2: string|null}
      */
     private function importUnit(
         LegacyLeadImportService $importer,
@@ -232,6 +233,8 @@ class ImportSchoolSpreadsheets extends Command
                 'planilha_versao' => $fingerprint,
                 'planilha_matriculas' => $result['sheet_enrollments'],
             ])->save();
+            // Retrato das linhas para contar visitas pela "Data Visita" (D-069).
+            app(SheetSnapshot::class)->replace($unit->id, $result['sheet_rows'], now());
         }
 
         Storage::disk('local')->put(

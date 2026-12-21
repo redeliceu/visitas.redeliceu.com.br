@@ -482,8 +482,10 @@ function OverallFunnel({
                         ` ${plural(sources.sem_data, 'lead sem data fica', 'leads sem data ficam')} de fora.`}
                 </p>
                 <p>
-                    <b>Agendamentos e visitas:</b> registros do sistema com data
-                    no período, em qualquer situação.{' '}
+                    <b>Agendamentos:</b> registros do sistema com data no
+                    período, em qualquer situação. <b>Visitas:</b> linhas da
+                    planilha com "Data Visita" no período, em qualquer status;
+                    mesma família na mesma data conta 1.{' '}
                     {overall.rematriculas === null ? (
                         <>
                             <b>Matrículas:</b> visitas matriculadas e leads

@@ -13,23 +13,27 @@ use App\Models\Vendedor;
 use App\Models\Visita;
 use App\Support\LegacyLeadImportService;
 use App\Support\ManagerPanelService;
+use App\Support\SheetVisits;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Apuração dos desafios entre unidades, conforme o Regulamento (D-043).
  * O placar é sempre recalculado a partir dos registros (R-40); nada é
  * acumulado em contador.
  *
- * @phpstan-type Registro array{id: int, em: string, vendedor_id: int|null, fonte: string}
- * @phpstan-type Fato array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string}
+ * @phpstan-type Registro array{id: int, em: string, vendedor_id: int|null, fonte: string, aluno?: string|null}
+ * @phpstan-type Fato array{id: int, em: string, unidade_id: int, vendedor_id: int|null, fonte: string, aluno?: string|null}
  * @phpstan-type Participante array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, base: int|null, destaque: Destaque|null, registros: Collection<int, Fato>}
  * @phpstan-type Destaque array{vendedor_id: int, nome: string, valor: int, base: int|null, taxa: float|null}
  * @phpstan-type Linha array{key: string, unidade_id: int|null, vendedor_id: int|null, rotulo: string, meta: int|null, valor: int, base: int|null, taxa: float|null, destaque: Destaque|null, alcancado_em: CarbonImmutable|null, chegou: bool, posicao: int, pontos: int, progresso: int, registros: list<Registro>}
  * @phpstan-type Placar array{rows: list<Linha>, terminou_em: CarbonImmutable|null, descartes: array<string, int>, sem_vendedor: int}
+ *
+ * @phpstan-import-type VisitaPlanilha from SheetVisits
  */
 class ChallengeScoreboard
 {
@@ -38,6 +42,31 @@ class ChallengeScoreboard
     public const FONTE_SISTEMA = 'sistema';
 
     public const FONTE_PLANILHA = 'planilha';
+
+    /** Visita contada pela "Data Visita" de uma linha da planilha (D-069). */
+    public const FONTE_LINHA = 'linha';
+
+    /** @var (\Closure(VisitaPlanilha): (CarbonImmutable|null))|null */
+    private ?\Closure $seenResolver = null;
+
+    public function __construct(
+        private readonly SheetVisits $sheetVisits,
+        private readonly SheetRefresher $refresher,
+    ) {}
+
+    /**
+     * Cópia que decide quando cada visita da planilha foi vista. Serve à
+     * reapuração de desafios anteriores ao retrato, que não têm esse registro.
+     *
+     * @param  \Closure(VisitaPlanilha): (CarbonImmutable|null)  $resolver
+     */
+    public function usingSeen(\Closure $resolver): static
+    {
+        $copy = clone $this;
+        $copy->seenResolver = $resolver;
+
+        return $copy;
+    }
 
     public const FONTES_IMPORTADAS = [
         LegacyLeadImportService::SOURCE_MANUAL,
@@ -140,20 +169,43 @@ class ChallengeScoreboard
         }
 
         $placar = $this->compute($desafio, $now);
-        $terminouEm = $placar['terminou_em'];
+        if (! $this->dueToFreeze($desafio, $placar['terminou_em'], $now)) {
+            return false;
+        }
 
-        if ($terminouEm === null || $now->lessThan($terminouEm->addHours(Desafio::JANELA_CONFERENCIA_HORAS))) {
-            $novo = $terminouEm?->toDateTimeString();
-            if ($desafio->terminou_em?->toDateTimeString() !== $novo) {
-                $desafio->forceFill(['terminou_em' => $terminouEm])->save();
-            }
+        // Antes de congelar, a planilha de cada unidade é lida de novo; se
+        // alguma falhar, o resultado espera a próxima apuração (D-069).
+        if (! $this->refresher->refresh(array_values(array_map('intval', $desafio->unidade_ids)))) {
+            Log::warning('desafios:apurar', ['desafio_id' => $desafio->id, 'situacao' => 'planilha não sincronizada; congelamento adiado']);
 
             return false;
         }
 
-        DB::transaction(function () use ($desafio, $placar, $now, $terminouEm): void {
+        $placar = $this->compute($desafio, $now);
+        $terminouEm = $placar['terminou_em'];
+        if ($terminouEm === null || ! $this->dueToFreeze($desafio, $terminouEm, $now)) {
+            return false;
+        }
+
+        $this->freeze($desafio, $placar, $now);
+
+        $desafio->refresh();
+
+        return $desafio->congelado_em !== null;
+    }
+
+    /**
+     * Grava (ou regrava, na reapuração) o resultado oficial.
+     *
+     * @param  Placar  $placar
+     */
+    public function freeze(Desafio $desafio, array $placar, CarbonInterface $now, bool $replace = false): void
+    {
+        $terminouEm = $placar['terminou_em'];
+
+        DB::transaction(function () use ($desafio, $placar, $now, $terminouEm, $replace): void {
             $locked = Desafio::query()->lockForUpdate()->findOrFail($desafio->id);
-            if ($locked->congelado_em !== null || $locked->cancelado_em !== null) {
+            if (($locked->congelado_em !== null && ! $replace) || $locked->cancelado_em !== null) {
                 return;
             }
 
@@ -174,12 +226,48 @@ class ChallengeScoreboard
                 ]);
             }
 
-            $locked->forceFill(['terminou_em' => $terminouEm, 'congelado_em' => $now])->save();
+            $locked->forceFill(['terminou_em' => $terminouEm, 'congelado_em' => $replace ? ($locked->congelado_em ?? $now) : $now])->save();
         });
+    }
 
-        $desafio->refresh();
+    /**
+     * Passou a janela de conferência (R-42)? Nos desafios com visitas da
+     * planilha, também o prazo de lançamento: 24 h após o fim do dia do
+     * término, no horário de Brasília (D-069). Grava o término provisório.
+     */
+    private function dueToFreeze(Desafio $desafio, ?CarbonImmutable $terminouEm, CarbonImmutable $now): bool
+    {
+        $due = $terminouEm !== null && ! $now->lessThan($terminouEm->addHours(Desafio::JANELA_CONFERENCIA_HORAS));
+        if ($due && $this->countsSheetVisits($desafio)) {
+            $due = ! $now->lessThan($this->launchDeadline($terminouEm));
+        }
 
-        return $desafio->congelado_em !== null;
+        if (! $due && $desafio->terminou_em?->toDateTimeString() !== $terminouEm?->toDateTimeString()) {
+            $desafio->forceFill(['terminou_em' => $terminouEm])->save();
+        }
+
+        return $due;
+    }
+
+    private function countsSheetVisits(Desafio $desafio): bool
+    {
+        $visitDisputes = [Desafio::DISPUTA_VISITAS, Desafio::DISPUTA_CONVERSAO_VISITA_MATRICULA, Desafio::DISPUTA_CONVERSAO_LEAD_VISITA];
+
+        $disputes = $desafio->comDestaque() ? [$desafio->disputa(), $desafio->disputaDestaque()] : [$desafio->disputa()];
+
+        return array_intersect($disputes, $visitDisputes) !== []
+            && $this->sheetVisits->sheetUnitIds(array_values(array_map('intval', $desafio->unidade_ids))) !== [];
+    }
+
+    /**
+     * Visita lançada na planilha até 24 h depois do fim do dia (D-069). As
+     * datas do desafio são dias de calendário; o prazo é contado em Brasília.
+     */
+    public function launchDeadline(CarbonInterface $lastDay): CarbonImmutable
+    {
+        return CarbonImmutable::parse($lastDay->toDateString().' 23:59:59', SheetVisits::TIMEZONE)
+            ->addHours(Desafio::JANELA_CONFERENCIA_HORAS)
+            ->utc();
     }
 
     /**
@@ -212,6 +300,7 @@ class ChallengeScoreboard
                 'em' => (string) $registro['em'],
                 'vendedor_id' => isset($registro['vendedor_id']) ? (int) $registro['vendedor_id'] : null,
                 'fonte' => (string) ($registro['fonte'] ?? self::FONTE_SISTEMA),
+                'aluno' => isset($registro['aluno']) ? (string) $registro['aluno'] : null,
             ], $r->registros)),
         ])->all());
     }
@@ -340,13 +429,13 @@ class ChallengeScoreboard
         $janelaFim = $now->lessThan($fim) ? $now : $fim;
 
         if ($disputa === Desafio::DISPUTA_VISITAS) {
-            [$records, $descartes] = $this->visitRecords($desafio, $unitIds, $inicio, $fim, $now);
+            [$records, $descartes] = $this->visitRecords($unitIds, $inicio, $fim, $now);
 
             return [$records, $descartes, collect()];
         }
 
         if ($disputa === Desafio::DISPUTA_CONVERSAO_VISITA_MATRICULA || $disputa === Desafio::DISPUTA_CONVERSAO_LEAD_VISITA) {
-            return $this->conversionRecords($disputa, $unitIds, $inicio, $janelaFim);
+            return $this->conversionRecords($disputa, $unitIds, $inicio, $fim, $now);
         }
 
         [$records, $descartes] = $this->enrollmentRecords($unitIds, $inicio, $janelaFim);
@@ -355,13 +444,56 @@ class ChallengeScoreboard
     }
 
     /**
-     * Conversões como no painel do gestor (D-055): por coorte do período, de
-     * quantos leads ou visitas do período avançaram. Conta também o que veio da planilha.
+     * Conversões (D-055). Nas unidades com planilha, pelas visitas da "Data
+     * Visita" (D-069); nas demais, pelos registros do sistema.
      *
      * @param  list<int>  $unitIds
      * @return array{0: Collection<int, Fato>, 1: array<string, int>, 2: Collection<int, Fato>}
      */
-    private function conversionRecords(string $disputa, array $unitIds, CarbonImmutable $inicio, CarbonImmutable $janelaFim): array
+    private function conversionRecords(string $disputa, array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim, CarbonImmutable $now): array
+    {
+        $sheetUnits = $this->sheetVisits->sheetUnitIds($unitIds);
+        $otherUnits = array_values(array_diff($unitIds, $sheetUnits));
+        $janelaFim = $now->lessThan($fim) ? $now : $fim;
+        [$records, $descartes, $base] = $otherUnits === [] ? [collect(), [], collect()] : $this->systemConversionRecords($disputa, $otherUnits, $inicio, $janelaFim);
+
+        if ($sheetUnits !== []) {
+            [$visits, $late] = $this->sheetVisitsIn($sheetUnits, $inicio, $fim, $now);
+            if ($late > 0) {
+                $descartes['lancadas_fora_do_prazo'] = $late;
+            }
+
+            if ($disputa === Desafio::DISPUTA_CONVERSAO_VISITA_MATRICULA) {
+                // Base: as visitas do período; converte quem tem "Matriculado" em
+                // alguma linha da mesma visita ou matrícula ativa no sistema.
+                $visits = $this->sheetVisits->withSystemEnrollments($visits);
+                $records = $records->concat($visits->filter(fn (array $visit): bool => $visit['matriculado'])->map(fn (array $visit): array => $this->visitFato($visit)));
+                $base = $base->concat($visits->map(fn (array $visit): array => $this->visitFato($visit)));
+            } else {
+                // Base: famílias com "Data do contato" no período unidas às visitas
+                // do período; nunca passa de 100% (D-069).
+                $visited = $visits->pluck('familia')->flip();
+                $contacts = $this->sheetVisits->contacts($sheetUnits, $inicio->toDateString(), $janelaFim->toDateString())
+                    ->reject(fn (array $contact): bool => $visited->has($contact['familia']));
+                $records = $records->concat($visits->map(fn (array $visit): array => $this->visitFato($visit)));
+                $base = $base->concat($visits->map(fn (array $visit): array => $this->visitFato($visit)))
+                    ->concat($contacts->map(fn (array $contact): array => $this->fato($contact['id'], $contact['data_contato'], $contact['unidade_id'], $contact['vendedor_id'], self::FONTE_LINHA)));
+            }
+        }
+
+        $sort = fn (Collection $items): Collection => $items->sortBy([['em', 'asc'], ['id', 'asc']])->values();
+
+        return [$sort($records), $descartes, $sort($base)];
+    }
+
+    /**
+     * Conversões pelos registros do sistema, nas unidades sem planilha: por
+     * coorte do período, de quantos leads ou visitas do período avançaram.
+     *
+     * @param  list<int>  $unitIds
+     * @return array{0: Collection<int, Fato>, 1: array<string, int>, 2: Collection<int, Fato>}
+     */
+    private function systemConversionRecords(string $disputa, array $unitIds, CarbonImmutable $inicio, CarbonImmutable $janelaFim): array
     {
         $de = $inicio->toDateString();
         $ate = $janelaFim->toDateString();
@@ -497,12 +629,99 @@ class ChallengeScoreboard
     }
 
     /**
-     * Visitas lançadas no sistema (R-20 a R-23).
+     * Visitas do desafio. Nas unidades com planilha, pela "Data Visita" (D-069):
+     * qualquer STATUS, uma por família na mesma visita, lançada até 24 h após
+     * o fim. Nas unidades sem planilha, as lançadas no sistema (R-20 a R-23).
      *
      * @param  list<int>  $unitIds
      * @return array{0: Collection<int, Fato>, 1: array<string, int>}
      */
-    private function visitRecords(Desafio $desafio, array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim, CarbonImmutable $now): array
+    private function visitRecords(array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim, CarbonImmutable $now): array
+    {
+        $sheetUnits = $this->sheetVisits->sheetUnitIds($unitIds);
+        $otherUnits = array_values(array_diff($unitIds, $sheetUnits));
+        [$records, $descartes] = $otherUnits === [] ? [collect(), []] : $this->systemVisitRecords($otherUnits, $inicio, $fim, $now);
+
+        if ($sheetUnits !== []) {
+            [$visits, $late] = $this->sheetVisitsIn($sheetUnits, $inicio, $fim, $now);
+            $records = $records->concat($visits->map(fn (array $visit): array => $this->visitFato($visit)));
+            $descartes['lancadas_fora_do_prazo'] = ($descartes['lancadas_fora_do_prazo'] ?? 0) + $late;
+        }
+
+        return [$records->sortBy([['em', 'asc'], ['id', 'asc']])->values(), $descartes];
+    }
+
+    /**
+     * Visitas da planilha com data no período (até hoje) e o número das
+     * lançadas depois do prazo.
+     *
+     * @param  list<int>  $unitIds
+     * @return array{0: Collection<int, VisitaPlanilha>, 1: int}
+     */
+    private function sheetVisitsIn(array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim, CarbonImmutable $now): array
+    {
+        $ultimaData = ($now->lessThan($fim) ? $now : $fim)->toDateString();
+        $prazo = $this->launchDeadline($fim);
+        $visits = $this->sheetVisits->visits($unitIds, $inicio->toDateString(), $ultimaData);
+
+        if ($this->seenResolver !== null) {
+            $resolver = $this->seenResolver;
+            $visits = $visits->map(function (array $visit) use ($resolver): array {
+                $visit['vista_em'] = $resolver($visit);
+
+                return $visit;
+            });
+        }
+
+        // Sem registro de quando foi vista (reapuração sem correspondência), a visita conta.
+        [$inTime, $late] = $visits->partition(fn (array $visit): bool => $visit['vista_em'] === null || ! $visit['vista_em']->greaterThan($prazo));
+
+        return [$inTime->values(), $late->count()];
+    }
+
+    /**
+     * @param  VisitaPlanilha  $visit
+     * @return Fato
+     */
+    private function visitFato(array $visit): array
+    {
+        $linhas = $visit['linhas'] === [] ? '' : 'linha '.implode(', ', $visit['linhas']);
+        $alunos = implode(', ', $visit['alunos']);
+
+        return [
+            'id' => $visit['id'],
+            'em' => $this->visitMoment($visit['data_visita'], $visit['vista_em']),
+            'unidade_id' => $visit['unidade_id'],
+            'vendedor_id' => $visit['vendedor_id'],
+            'fonte' => self::FONTE_LINHA,
+            'aluno' => mb_substr(trim($alunos.($alunos !== '' && $linhas !== '' ? ' · ' : '').$linhas), 0, 255) ?: null,
+        ];
+    }
+
+    /**
+     * O momento da visita é o dia da "Data Visita"; dentro do dia, a hora em
+     * que a sincronização a viu (horário de Brasília) desempata. Lançada depois
+     * do dia, fica no fim dele; antes, no começo.
+     */
+    private function visitMoment(string $dataVisita, ?CarbonImmutable $vista): string
+    {
+        $start = CarbonImmutable::parse($dataVisita)->startOfDay();
+        if ($vista === null) {
+            return $start->toIso8601String();
+        }
+
+        $local = CarbonImmutable::parse($vista->setTimezone(SheetVisits::TIMEZONE)->format('Y-m-d H:i:s'));
+
+        return $local->max($start)->min($start->endOfDay())->toIso8601String();
+    }
+
+    /**
+     * Visitas lançadas no sistema (R-20 a R-23), nas unidades sem planilha.
+     *
+     * @param  list<int>  $unitIds
+     * @return array{0: Collection<int, Fato>, 1: array<string, int>}
+     */
+    private function systemVisitRecords(array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim, CarbonImmutable $now): array
     {
         $limiteLancamento = $fim->addHours(Desafio::JANELA_CONFERENCIA_HORAS);
         $limite = $now->lessThan($limiteLancamento) ? $now : $limiteLancamento;
@@ -520,13 +739,7 @@ class ChallengeScoreboard
             ->orderBy('created_at')
             ->orderBy('id')
             ->get(['id', 'unidade_id', 'vendedor_id', 'created_at'])
-            ->map(fn (Visita $visit): array => [
-                'id' => $visit->id,
-                'em' => CarbonImmutable::instance($visit->created_at)->toIso8601String(),
-                'unidade_id' => (int) $visit->unidade_id,
-                'vendedor_id' => $visit->vendedor_id !== null ? (int) $visit->vendedor_id : null,
-                'fonte' => self::FONTE_SISTEMA,
-            ])
+            ->map(fn (Visita $visit): array => $this->fato($visit->id, $visit->created_at, (int) $visit->unidade_id, $visit->vendedor_id, self::FONTE_SISTEMA))
             ->values();
 
         $descartes = [
@@ -578,6 +791,7 @@ class ChallengeScoreboard
                     'em' => $r['em'],
                     'vendedor_id' => $r['vendedor_id'],
                     'fonte' => $r['fonte'],
+                    'aluno' => $r['aluno'] ?? null,
                 ])->all()),
             ];
         });

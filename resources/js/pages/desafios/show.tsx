@@ -48,7 +48,7 @@ type Audit = {
         registros: Array<{
             id: number;
             em: string;
-            fonte: 'sistema' | 'planilha';
+            fonte: 'sistema' | 'planilha' | 'linha';
             aluno: string;
             vendedor: string;
         }>;
@@ -84,13 +84,13 @@ const tipoRegras: Record<Challenge['tipo'], string> = {
     mais_matriculas:
         'Vence quem tiver mais matrículas ativas criadas no período. Empate vai para quem chegou primeiro ao número.',
     mais_visitas:
-        'Vence quem tiver mais visitas realizadas no período e lançadas no sistema até 24 h após o fim.',
+        'Vence quem tiver mais visitas com "Data Visita" no período, em qualquer status, lançadas na planilha até 24 h após o fim. Mesma família na mesma visita conta 1.',
     melhor_vendedor:
         'Ranking de vendedores por matrículas no período. É destaque individual: não soma pontos para a unidade.',
     conversao_visita_matricula:
-        'Vence quem converteu mais visitas do período em matrícula. A taxa (matrículas sobre visitas) desempata e aparece ao lado do volume.',
+        'Vence quem converteu mais visitas do período (pela "Data Visita") em matrícula: "Matriculado" na planilha ou matrícula ativa no sistema. A taxa (matrículas sobre visitas) desempata e aparece ao lado do volume.',
     conversao_lead_visita:
-        'Vence quem converteu mais leads do período em visitas. A taxa (visitas sobre leads) desempata e aparece ao lado do volume.',
+        'Vence quem teve mais visitas com "Data Visita" no período, lançadas até 24 h após o fim. A taxa (visitas sobre contatos do período somados aos que visitaram) desempata e nunca passa de 100%.',
 };
 
 export default function DesafioShow({
@@ -457,9 +457,12 @@ export default function DesafioShow({
                                                             </td>
                                                             <td>
                                                                 {registro.fonte ===
-                                                                'planilha'
-                                                                    ? 'Planilha (lead)'
-                                                                    : 'Sistema'}
+                                                                'linha'
+                                                                    ? 'Planilha (Data Visita)'
+                                                                    : registro.fonte ===
+                                                                        'planilha'
+                                                                      ? 'Planilha (lead)'
+                                                                      : 'Sistema'}
                                                             </td>
                                                             <td>
                                                                 {formatDateTime(
