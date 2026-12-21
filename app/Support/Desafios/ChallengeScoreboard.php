@@ -84,8 +84,9 @@ class ChallengeScoreboard
     public function compute(Desafio $desafio, ?CarbonInterface $now = null): array
     {
         $now = CarbonImmutable::instance($now ?? now());
-        $inicio = CarbonImmutable::instance($desafio->inicio);
-        $fim = CarbonImmutable::instance($desafio->fim);
+        // Instantes reais (UTC) do início e do fim em Brasília.
+        $inicio = $desafio->inicioInstante();
+        $fim = $desafio->fimInstante();
         $janelaFim = $now->lessThan($fim) ? $now : $fim;
         $unitIds = array_values(array_map('intval', $desafio->unidade_ids));
 
@@ -164,7 +165,7 @@ class ChallengeScoreboard
     {
         $now = CarbonImmutable::instance($now ?? now());
 
-        if ($desafio->cancelado_em !== null || $desafio->congelado_em !== null || $now->lessThan($desafio->inicio)) {
+        if ($desafio->cancelado_em !== null || $desafio->congelado_em !== null || $now->lessThan($desafio->inicioInstante())) {
             return false;
         }
 
@@ -260,12 +261,12 @@ class ChallengeScoreboard
     }
 
     /**
-     * Visita lançada na planilha até 24 h depois do fim do dia (D-069). As
-     * datas do desafio são dias de calendário; o prazo é contado em Brasília.
+     * Visita lançada na planilha até 24 h depois do fim do dia (D-069), em
+     * Brasília. $lastDay é um instante; vale o dia dele em Brasília.
      */
     public function launchDeadline(CarbonInterface $lastDay): CarbonImmutable
     {
-        return CarbonImmutable::parse($lastDay->toDateString().' 23:59:59', SheetVisits::TIMEZONE)
+        return CarbonImmutable::parse($this->dia($lastDay).' 23:59:59', Desafio::FUSO)
             ->addHours(Desafio::JANELA_CONFERENCIA_HORAS)
             ->utc();
     }
@@ -378,11 +379,15 @@ class ChallengeScoreboard
             ->whereHas('status', fn (Builder $query) => $query->where('nome', 'Matriculado'))
             // Rematrícula e quem já é aluno não pontuam (D-066).
             ->whereNull('tipo_matricula')
+            // Datas sem hora: dias de calendário de Brasília.
             ->where(fn (Builder $query) => $query
-                ->whereBetween('data_matricula', [$inicio, $janelaFim])
+                ->where(fn (Builder $dated) => $dated
+                    ->whereDate('data_matricula', '>=', $this->dia($inicio))
+                    ->whereDate('data_matricula', '<=', $this->dia($janelaFim)))
                 ->orWhere(fn (Builder $undated) => $undated
                     ->whereNull('data_matricula')
-                    ->whereBetween('data', [$inicio, $janelaFim])))
+                    ->whereDate('data', '>=', $this->dia($inicio))
+                    ->whereDate('data', '<=', $this->dia($janelaFim))))
             ->whereDoesntHave('matriculas')
             ->whereDoesntHave('visitas', fn (Builder $query) => $query->whereHas('matriculas'))
             ->get(['id', 'unidade_id', 'vendedor_id', 'data', 'data_matricula']);
@@ -397,7 +402,7 @@ class ChallengeScoreboard
             $quando = $lead->data_matricula ?? $lead->data;
             $records->push([
                 'id' => $lead->id,
-                'em' => CarbonImmutable::parse($quando)->toIso8601String(),
+                'em' => $this->inicioDoDia($quando)->toIso8601String(),
                 'unidade_id' => (int) $lead->unidade_id,
                 'vendedor_id' => $lead->vendedor_id !== null ? (int) $lead->vendedor_id : null,
                 'fonte' => self::FONTE_PLANILHA,
@@ -473,11 +478,11 @@ class ChallengeScoreboard
                 // Base: famílias com "Data do contato" no período unidas às visitas
                 // do período; nunca passa de 100% (D-069).
                 $visited = $visits->pluck('familia')->flip();
-                $contacts = $this->sheetVisits->contacts($sheetUnits, $inicio->toDateString(), $janelaFim->toDateString())
+                $contacts = $this->sheetVisits->contacts($sheetUnits, $this->dia($inicio), $this->dia($janelaFim))
                     ->reject(fn (array $contact): bool => $visited->has($contact['familia']));
                 $records = $records->concat($visits->map(fn (array $visit): array => $this->visitFato($visit)));
                 $base = $base->concat($visits->map(fn (array $visit): array => $this->visitFato($visit)))
-                    ->concat($contacts->map(fn (array $contact): array => $this->fato($contact['id'], $contact['data_contato'], $contact['unidade_id'], $contact['vendedor_id'], self::FONTE_LINHA)));
+                    ->concat($contacts->map(fn (array $contact): array => $this->fato($contact['id'], $this->inicioDoDia($contact['data_contato']), $contact['unidade_id'], $contact['vendedor_id'], self::FONTE_LINHA)));
             }
         }
 
@@ -495,8 +500,8 @@ class ChallengeScoreboard
      */
     private function systemConversionRecords(string $disputa, array $unitIds, CarbonImmutable $inicio, CarbonImmutable $janelaFim): array
     {
-        $de = $inicio->toDateString();
-        $ate = $janelaFim->toDateString();
+        $de = $this->dia($inicio);
+        $ate = $this->dia($janelaFim);
 
         if ($disputa === Desafio::DISPUTA_CONVERSAO_VISITA_MATRICULA) {
             $enrolledStatus = LeadStatus::query()->where('nome', 'Matriculado')->value('id');
@@ -513,7 +518,7 @@ class ChallengeScoreboard
                 || $visit->matriculaAtiva !== null
                 || ($enrolledStatus !== null && (int) $visit->lead?->status_id === (int) $enrolledStatus);
             $record = function (Visita $visit): array {
-                return $this->fato($visit->id, $visit->data, (int) $visit->unidade_id, $visit->vendedor_id ?? $visit->lead?->vendedor_id, self::FONTE_SISTEMA);
+                return $this->fato($visit->id, $this->inicioDoDia($visit->data), (int) $visit->unidade_id, $visit->vendedor_id ?? $visit->lead?->vendedor_id, self::FONTE_SISTEMA);
             };
 
             return [$all->filter($enrolled)->map($record)->values(), [], $all->map($record)->values()];
@@ -527,7 +532,7 @@ class ChallengeScoreboard
             ->orderBy('id')
             ->get(['id', 'unidade_id', 'vendedor_id', 'data']);
         $withVisit = Visita::query()->whereIn('lead_id', $all->modelKeys())->pluck('lead_id')->flip();
-        $record = fn (Lead $lead): array => $this->fato($lead->id, $lead->data, (int) $lead->unidade_id, $lead->vendedor_id, self::FONTE_PLANILHA);
+        $record = fn (Lead $lead): array => $this->fato($lead->id, $this->inicioDoDia($lead->data), (int) $lead->unidade_id, $lead->vendedor_id, self::FONTE_PLANILHA);
 
         return [$all->filter(fn (Lead $lead): bool => $withVisit->has($lead->id))->map($record)->values(), [], $all->map($record)->values()];
     }
@@ -590,6 +595,20 @@ class ChallengeScoreboard
         }
 
         return $result;
+    }
+
+    /** O dia de calendário de um instante, em Brasília. */
+    private function dia(CarbonInterface $instante): string
+    {
+        return CarbonImmutable::instance($instante)->setTimezone(Desafio::FUSO)->toDateString();
+    }
+
+    /** Data sem hora (gravada como dia de calendário): meia-noite de Brasília, em UTC. */
+    private function inicioDoDia(CarbonInterface|string|null $data): CarbonImmutable
+    {
+        $dia = $data instanceof CarbonInterface ? $data->format('Y-m-d') : CarbonImmutable::parse($data)->toDateString();
+
+        return CarbonImmutable::parse($dia, Desafio::FUSO)->startOfDay()->utc();
     }
 
     /** @return Fato */
@@ -660,9 +679,9 @@ class ChallengeScoreboard
      */
     private function sheetVisitsIn(array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim, CarbonImmutable $now): array
     {
-        $ultimaData = ($now->lessThan($fim) ? $now : $fim)->toDateString();
+        $ultimaData = $this->dia($now->lessThan($fim) ? $now : $fim);
         $prazo = $this->launchDeadline($fim);
-        $visits = $this->sheetVisits->visits($unitIds, $inicio->toDateString(), $ultimaData);
+        $visits = $this->sheetVisits->visits($unitIds, $this->dia($inicio), $ultimaData);
 
         if ($this->seenResolver !== null) {
             $resolver = $this->seenResolver;
@@ -705,14 +724,14 @@ class ChallengeScoreboard
      */
     private function visitMoment(string $dataVisita, ?CarbonImmutable $vista): string
     {
-        $start = CarbonImmutable::parse($dataVisita)->startOfDay();
+        $start = CarbonImmutable::parse($dataVisita, Desafio::FUSO)->startOfDay();
         if ($vista === null) {
-            return $start->toIso8601String();
+            return $start->utc()->toIso8601String();
         }
 
-        $local = CarbonImmutable::parse($vista->setTimezone(SheetVisits::TIMEZONE)->format('Y-m-d H:i:s'));
+        $local = $vista->setTimezone(Desafio::FUSO);
 
-        return $local->max($start)->min($start->endOfDay())->toIso8601String();
+        return $local->max($start)->min($start->endOfDay())->utc()->toIso8601String();
     }
 
     /**
@@ -725,11 +744,11 @@ class ChallengeScoreboard
     {
         $limiteLancamento = $fim->addHours(Desafio::JANELA_CONFERENCIA_HORAS);
         $limite = $now->lessThan($limiteLancamento) ? $now : $limiteLancamento;
-        $ultimaData = ($now->lessThan($fim) ? $now : $fim)->toDateString();
+        $ultimaData = $this->dia($now->lessThan($fim) ? $now : $fim);
 
         $base = fn (): Builder => Visita::query()
             ->whereIn('unidade_id', $unitIds)
-            ->whereDate('data', '>=', $inicio->toDateString())
+            ->whereDate('data', '>=', $this->dia($inicio))
             ->whereDate('data', '<=', $ultimaData);
         $importFilter = fn (Builder $query) => $query->whereNull('fonte')->orWhereNotIn('fonte', self::FONTES_IMPORTADAS);
 

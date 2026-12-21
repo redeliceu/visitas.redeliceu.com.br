@@ -89,7 +89,7 @@ class ConversaoDataVisitaTest extends TestCase
         $this->assertSame(['Unidade Sul' => 1, 'Unidade Norte' => 0], $this->values($placar));
         $this->assertSame(1, $placar['descartes']['lancadas_fora_do_prazo']);
         // Lançada depois do dia: fica no fim do dia da visita.
-        $this->assertSame('2026-12-11T23:59:59+00:00', $placar['rows'][0]['registros'][0]['em']);
+        $this->assertSame('2026-12-12T02:59:59+00:00', $placar['rows'][0]['registros'][0]['em']);
     }
 
     public function test_visit_removed_from_the_sheet_stops_counting(): void
@@ -187,9 +187,9 @@ class ConversaoDataVisitaTest extends TestCase
         $placar = app(ChallengeScoreboard::class)->compute($desafio);
 
         $this->assertEquals(['Unidade Norte' => 2, 'Unidade Sul' => 1], $this->values($placar));
-        // Termina quando a última escola bate a meta: 09/12, 11:00 em Brasília.
-        $this->assertSame('2026-12-09 11:00:00', $placar['terminou_em']?->toDateTimeString());
-        $this->assertSame('2026-12-08T23:59:59+00:00', collect($placar['rows'])->firstWhere('rotulo', 'Unidade Sul')['registros'][0]['em']);
+        // Termina quando a última escola bate a meta: 09/12, 11:00 em Brasília (14:00 UTC).
+        $this->assertSame('2026-12-09 14:00:00', $placar['terminou_em']?->toDateTimeString());
+        $this->assertSame('2026-12-09T02:59:59+00:00', collect($placar['rows'])->firstWhere('rotulo', 'Unidade Sul')['registros'][0]['em']);
     }
 
     public function test_freeze_waits_for_the_launch_deadline_and_for_every_sheet_to_sync(): void
@@ -197,7 +197,7 @@ class ConversaoDataVisitaTest extends TestCase
         $desafio = $this->challenge(Desafio::TIPO_MAIS_VISITAS);
         $this->line($this->norte, 2, '111', '2026-12-01', '2026-12-09');
 
-        // Passou a janela de 24 h em UTC, mas não o prazo em Brasília.
+        // Ainda antes de 12/12 23:59:59 em Brasília (13/12 02:59:59 UTC).
         $this->travelTo(Carbon::parse('2026-12-13 01:00:00'));
         $this->assertFalse(app(ChallengeScoreboard::class)->apurar($desafio));
 

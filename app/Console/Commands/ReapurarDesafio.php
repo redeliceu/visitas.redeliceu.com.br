@@ -44,7 +44,7 @@ class ReapurarDesafio extends Command
         }
 
         $now = CarbonImmutable::now();
-        if ($now->lessThanOrEqualTo($desafio->fim)) {
+        if ($now->lessThanOrEqualTo($desafio->fimInstante())) {
             $this->error('O desafio ainda não terminou; a apuração normal (desafios:apurar) cuida dele.');
 
             return self::FAILURE;
@@ -61,7 +61,7 @@ class ReapurarDesafio extends Command
 
         $before = $desafio->congelado_em !== null ? $scoreboard->frozenRows($desafio) : $scoreboard->compute($desafio, $now)['rows'];
 
-        $systemSeen = $this->systemVisitTimes($sheetUnits, CarbonImmutable::instance($desafio->inicio), CarbonImmutable::instance($desafio->fim));
+        $systemSeen = $this->systemVisitTimes($sheetUnits, $desafio->inicio->format('Y-m-d'), $desafio->fim->format('Y-m-d'));
         $unmatched = [];
         $placar = $scoreboard
             ->usingSeen(function (array $visit) use ($systemSeen, &$unmatched): ?CarbonImmutable {
@@ -115,14 +115,14 @@ class ReapurarDesafio extends Command
      * @param  list<int>  $unitIds
      * @return array<string, CarbonImmutable>
      */
-    private function systemVisitTimes(array $unitIds, CarbonImmutable $inicio, CarbonImmutable $fim): array
+    private function systemVisitTimes(array $unitIds, string $inicio, string $fim): array
     {
         $times = [];
 
         Visita::query()
             ->whereIn('unidade_id', $unitIds)
-            ->whereDate('data', '>=', $inicio->toDateString())
-            ->whereDate('data', '<=', $fim->toDateString())
+            ->whereDate('data', '>=', $inicio)
+            ->whereDate('data', '<=', $fim)
             ->with('lead:id,telefone,telefone_secundario,email')
             ->get(['id', 'unidade_id', 'lead_id', 'data', 'telefone', 'telefone2', 'created_at'])
             ->each(function (Visita $visit) use (&$times): void {

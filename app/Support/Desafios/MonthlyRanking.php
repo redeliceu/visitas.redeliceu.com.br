@@ -5,6 +5,7 @@ namespace App\Support\Desafios;
 use App\Models\Desafio;
 use App\Models\DesafioResultado;
 use App\Models\Unidade;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -24,8 +25,10 @@ class MonthlyRanking
      */
     public function build(CarbonInterface $month): array
     {
-        $start = $month->copy()->startOfMonth();
-        $end = $month->copy()->endOfMonth();
+        // O mês é o de Brasília; congelado_em está em UTC.
+        $local = CarbonImmutable::instance($month)->setTimezone(Desafio::FUSO);
+        $start = $local->startOfMonth()->utc();
+        $end = $local->endOfMonth()->utc();
 
         $results = DesafioResultado::query()
             ->whereNotNull('unidade_id')

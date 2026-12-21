@@ -27,7 +27,8 @@ class ApurarDesafios extends Command
         Desafio::query()
             ->whereNull('congelado_em')
             ->whereNull('cancelado_em')
-            ->where('inicio', '<=', now())
+            // `inicio` guarda a hora de parede de Brasília.
+            ->where('inicio', '<=', now(Desafio::FUSO)->format('Y-m-d H:i:s'))
             ->orderBy('id')
             ->each(function (Desafio $desafio) use ($scoreboard, &$congelados, &$falhas): void {
                 try {

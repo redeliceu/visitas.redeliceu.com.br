@@ -43,6 +43,7 @@ import {
     relativeTime,
     scoringRule,
     StatusChip,
+    todayInBrasilia,
     useClock,
 } from '@/components/desafios/shared';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
@@ -168,7 +169,7 @@ function periodDates(
     goals: Goal[] = [],
     retroativo = false,
 ): { inicio: string; fim: string } {
-    const today = new Date();
+    const today = todayInBrasilia();
     const start = new Date(today);
     const end = new Date(today);
     if (periodo === 'semana') {

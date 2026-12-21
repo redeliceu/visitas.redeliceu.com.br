@@ -141,6 +141,7 @@ export function formatDateTime(value: string | null): string {
         month: '2-digit',
         hour: '2-digit',
         minute: '2-digit',
+        timeZone: DESAFIOS_TIMEZONE,
     });
 }
 
@@ -148,7 +149,26 @@ export function formatDate(value: string): string {
     return new Date(value).toLocaleDateString('pt-BR', {
         day: '2-digit',
         month: '2-digit',
+        timeZone: DESAFIOS_TIMEZONE,
     });
+}
+
+/** Os desafios valem no horário de Brasília, qualquer que seja o fuso do computador. */
+export const DESAFIOS_TIMEZONE = 'America/Sao_Paulo';
+
+/** Hoje em Brasília, como data local (meia-noite) para somar dias e meses. */
+export function todayInBrasilia(): Date {
+    const [year, month, day] = new Intl.DateTimeFormat('en-CA', {
+        timeZone: DESAFIOS_TIMEZONE,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    })
+        .format(new Date())
+        .split('-')
+        .map(Number);
+
+    return new Date(year, month - 1, day);
 }
 
 export function relativeTime(value: string): string {
