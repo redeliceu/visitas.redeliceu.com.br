@@ -57,6 +57,10 @@ class HandleInertiaRequests extends Middleware
             ],
             // D-061: pendências das unidades do vendedor, mostradas no seletor.
             // D-065: matrículas aguardando conferência no Sponte (contador do menu).
+            // Recursos ligados/desligados por configuração (config/visitas.php).
+            'features' => [
+                'leadClaim' => (bool) config('visitas.lead_claim'),
+            ],
             'enrollmentChecks' => fn () => $user instanceof User
                 ? app(EnrollmentCheckService::class)->openCount($user)
                 : 0,

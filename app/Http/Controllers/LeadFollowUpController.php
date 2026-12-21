@@ -37,7 +37,8 @@ class LeadFollowUpController extends Controller
             $lockedLead = Lead::query()->lockForUpdate()->findOrFail($lead->id);
 
             // A seller writing on a queue lead takes ownership of it (D-022).
-            if ($lockedLead->vendedor_id === null) {
+            // Desativado por enquanto: a atribuição vem da planilha (config/visitas.php).
+            if ($lockedLead->vendedor_id === null && config('visitas.lead_claim')) {
                 $ownSellerId = $this->sellerScope->resolveSellerId($user, $lockedLead->unidade_id, null);
 
                 if ($ownSellerId !== null) {
