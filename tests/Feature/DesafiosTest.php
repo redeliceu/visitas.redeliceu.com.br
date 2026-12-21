@@ -10,6 +10,8 @@ use App\Models\Lead;
 use App\Models\LeadStatus;
 use App\Models\Matricula;
 use App\Models\MatriculaAudit;
+use App\Models\PlanilhaLinha;
+use App\Models\PlanilhaSincronizacao;
 use App\Models\Unidade;
 use App\Models\User;
 use App\Models\Vendedor;
@@ -842,6 +844,100 @@ class DesafiosTest extends TestCase
 
         $this->assertSame(3, $dezembro['Unidade Norte']['pontos']);
         $this->assertSame(0, $janeiro['Unidade Norte']['pontos']);
+    }
+
+    public function test_sheet_error_at_the_deadline_extends_it_to_the_first_successful_import(): void
+    {
+        // Prazo do desafio de 17 a 19/12: 20/12 23:59:59 em Brasília (21/12 02:59:59 UTC).
+        $desafio = $this->sheetVisitsChallenge();
+        $this->sync($this->norte, '2026-12-18 17:42:00', PlanilhaSincronizacao::SITUACAO_ERRO);
+        $this->sync($this->norte, '2026-12-21 12:55:00', PlanilhaSincronizacao::SITUACAO_OK);
+        $this->sync($this->norte, '2026-12-21 13:10:00', PlanilhaSincronizacao::SITUACAO_OK);
+        $this->sheetLine($this->norte, 303, '111', '2026-12-19', '2026-12-21 12:55:00'); // vista na primeira importação ok
+        $this->sheetLine($this->norte, 345, '222', '2026-12-19', '2026-12-21 13:10:00'); // vista numa importação posterior
+
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:00'));
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(1, $this->values($placar)['Unidade Norte']);
+        $this->assertSame(1, $placar['descartes']['lancadas_fora_do_prazo']);
+    }
+
+    public function test_sheet_error_without_a_successful_import_yet_has_no_deadline(): void
+    {
+        $desafio = $this->sheetVisitsChallenge();
+        $this->sync($this->norte, '2026-12-18 17:42:00', PlanilhaSincronizacao::SITUACAO_ERRO);
+        $this->sheetLine($this->norte, 303, '111', '2026-12-19', '2026-12-22 10:00:00');
+
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:00'));
+
+        $this->assertSame(1, $this->values(app(ChallengeScoreboard::class)->compute($desafio))['Unidade Norte']);
+    }
+
+    public function test_sheet_error_resolved_before_the_deadline_keeps_the_24_hour_limit(): void
+    {
+        $desafio = $this->sheetVisitsChallenge();
+        $this->sync($this->norte, '2026-12-18 17:42:00', PlanilhaSincronizacao::SITUACAO_ERRO);
+        $this->sync($this->norte, '2026-12-20 10:00:00', PlanilhaSincronizacao::SITUACAO_OK);
+        $this->sheetLine($this->norte, 303, '111', '2026-12-19', '2026-12-21 05:00:00');
+
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:00'));
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(0, $this->values($placar)['Unidade Norte']);
+        $this->assertSame(1, $placar['descartes']['lancadas_fora_do_prazo']);
+    }
+
+    public function test_unit_without_sheet_errors_keeps_the_24_hour_limit(): void
+    {
+        $desafio = $this->sheetVisitsChallenge();
+        // Erro só em outra unidade não estende o prazo desta.
+        $this->sync($this->sul, '2026-12-18 17:42:00', PlanilhaSincronizacao::SITUACAO_ERRO);
+        $this->sync($this->norte, '2026-12-19 10:00:00', PlanilhaSincronizacao::SITUACAO_OK);
+        $this->sheetLine($this->norte, 303, '111', '2026-12-19', '2026-12-21 02:30:00'); // dentro
+        $this->sheetLine($this->norte, 345, '222', '2026-12-19', '2026-12-21 03:30:00'); // depois
+
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:00'));
+        $placar = app(ChallengeScoreboard::class)->compute($desafio);
+
+        $this->assertSame(1, $this->values($placar)['Unidade Norte']);
+        $this->assertSame(1, $placar['descartes']['lancadas_fora_do_prazo']);
+    }
+
+    private function sheetVisitsChallenge(): Desafio
+    {
+        $this->norte->forceFill(['planilha_google_id' => 'planilha-norte'])->save();
+        $this->sul->forceFill(['planilha_google_id' => 'planilha-sul'])->save();
+        $desafio = $this->brasiliaChallenge();
+        $desafio->update(['tipo' => Desafio::TIPO_MAIS_VISITAS]);
+
+        return $desafio;
+    }
+
+    private function sync(Unidade $unit, string $at, string $situacao): void
+    {
+        PlanilhaSincronizacao::query()->create([
+            'unidade_id' => $unit->id,
+            'executada_em' => $at,
+            'situacao' => $situacao,
+            'erro' => $situacao === PlanilhaSincronizacao::SITUACAO_ERRO ? 'A planilha não contém a coluna obrigatória "Hora Visita".' : null,
+            'criadas' => 0,
+            'completadas' => 0,
+            'linhas_irregulares' => [],
+        ]);
+    }
+
+    private function sheetLine(Unidade $unit, int $linha, string $contato, string $dataVisita, string $vista): void
+    {
+        PlanilhaLinha::query()->create([
+            'unidade_id' => $unit->id,
+            'linha' => $linha,
+            'contato' => $contato,
+            'data_contato' => '2026-12-10',
+            'data_visita' => $dataVisita,
+            'status' => 'Em contato',
+            'visita_vista_em' => $vista,
+        ]);
     }
 
     private function brasiliaChallenge(): Desafio
