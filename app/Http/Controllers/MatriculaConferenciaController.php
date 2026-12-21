@@ -7,6 +7,7 @@ use App\Models\Unidade;
 use App\Models\User;
 use App\Support\EnrollmentCheckService;
 use App\Support\SellerScope;
+use App\Support\Sponte\EnrollmentSuggestions;
 use App\Support\UnitAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -27,6 +28,7 @@ class MatriculaConferenciaController extends Controller
         private readonly UnitAccess $unitAccess,
         private readonly SellerScope $sellerScope,
         private readonly EnrollmentCheckService $checks,
+        private readonly EnrollmentSuggestions $suggestions,
     ) {}
 
     public function index(Request $request): Response
@@ -36,7 +38,7 @@ class MatriculaConferenciaController extends Controller
         $units = $this->unitAccess->availableUnits($user);
         $unitId = $this->unitAccess->selectedUnitId($request, $user, $units);
         $with = [
-            'lead:id,unidade_id,vendedor_id,responsavel,aluno,telefone,serie_id,data_matricula',
+            'lead:id,unidade_id,vendedor_id,responsavel,aluno,telefone,telefone_secundario,email,nascimento,tipo_matricula,serie_id,data_matricula',
             'lead.unidade:id,nome',
             'lead.vendedor:id,nome',
             'lead.serie:id,nome',
@@ -54,10 +56,16 @@ class MatriculaConferenciaController extends Controller
             ->orderByDesc('conferido_em')
             ->get();
 
+        // D-067: sugestão do contrato do Sponte, só para as pendentes.
+        $suggest = EnrollmentSuggestions::enabled();
+
         return Inertia::render('matriculas/conferencia', [
+            'sugestoesAtivas' => $suggest,
             'units' => $units->map(fn (Unidade $unit) => ['id' => $unit->id, 'nome' => $unit->nome]),
             'selectedUnitId' => $unitId,
-            'pendentes' => $open->map(fn (MatriculaConferencia $check) => $this->row($check))->values(),
+            'pendentes' => $open->map(fn (MatriculaConferencia $check) => $this->row($check) + [
+                'sugestoes' => $suggest ? $this->suggestions->forCheck($check) : [],
+            ])->values(),
             'conferidas' => $done->map(fn (MatriculaConferencia $check) => $this->row($check))->values(),
             'motivos' => MatriculaConferencia::MOTIVOS,
             'diasAlerta' => MatriculaConferencia::DIAS_ALERTA,
@@ -83,12 +91,21 @@ class MatriculaConferenciaController extends Controller
                 Rule::in(MatriculaConferencia::MOTIVOS),
             ],
             'observacao' => ['nullable', 'string', 'max:500'],
+            // Contrato escolhido na sugestão (D-067); precisa ser uma das sugestões.
+            'sponte_contrato_id' => ['nullable', 'integer'],
         ]);
         $inSponte = $data['situacao'] === MatriculaConferencia::NO_SPONTE;
+        $contract = $inSponte && isset($data['sponte_contrato_id']) ? (int) $data['sponte_contrato_id'] : null;
+
+        if ($contract !== null) {
+            $suggested = array_column($this->suggestions->forCheck($conferencia), 'contrato_id');
+            abort_unless(EnrollmentSuggestions::enabled() && in_array($contract, $suggested, true), 422, 'Contrato não sugerido para esta matrícula.');
+        }
 
         $conferencia->update([
             'situacao' => $data['situacao'],
             'motivo' => $inSponte ? null : $data['motivo'],
+            'sponte_contrato_id' => $contract,
             'observacao' => $data['observacao'] ?? null,
             'conferido_por' => $user->id,
             'conferido_em' => now(),
@@ -121,6 +138,7 @@ class MatriculaConferenciaController extends Controller
             'dias' => (int) $since->diffInDays(CarbonImmutable::today()),
             'conferido_em' => $check->conferido_em?->toDateString(),
             'conferido_por' => $check->conferidoPor?->name,
+            'sponte_contrato_id' => $check->sponte_contrato_id,
         ];
     }
 }

@@ -14,6 +14,7 @@ use Illuminate\Support\Carbon;
  * @property int $lead_id
  * @property string $situacao
  * @property string|null $motivo
+ * @property int|null $sponte_contrato_id
  * @property string|null $observacao
  * @property Carbon $matriculado_em
  * @property int|null $conferido_por
@@ -41,6 +42,7 @@ class MatriculaConferencia extends Model
         'lead_id',
         'situacao',
         'motivo',
+        'sponte_contrato_id',
         'observacao',
         'matriculado_em',
         'conferido_por',

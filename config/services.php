@@ -61,6 +61,13 @@ return [
         'ano_letivo' => (int) env('SPONTE_ANO_LETIVO', 2027),
         'situacoes' => array_map('trim', explode(',', (string) env('SPONTE_SITUACOES', 'Pré Matrícula'))),
         'view' => env('SPONTE_DB_VIEW', 'vw_visitas_matriculas'),
+        // D-067: sugestão do contrato na conferência de matrícula. O segredo
+        // é o mesmo da view de chaves (database/sql/sponte_view_chaves.sql);
+        // vazio desliga a leitura das chaves.
+        'chave_segredo' => (string) env('SPONTE_CHAVE_SEGREDO', ''),
+        'chaves_view' => env('SPONTE_DB_VIEW_CHAVES', 'vw_visitas_matricula_chaves'),
+        // Mostra as sugestões na tela de conferência (sem baixa automática).
+        'sugestoes_enabled' => (bool) env('SPONTE_SUGESTOES_ENABLED', false),
     ],
 
     // Daily import of each school's Google spreadsheet (D-042). The service

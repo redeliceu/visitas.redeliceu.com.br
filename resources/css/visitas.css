@@ -7277,3 +7277,37 @@ a.phone-cell:hover {
         min-height: 40px;
     }
 }
+
+/* Sugestão do contrato do Sponte na conferência de matrícula (D-067). */
+.check-suggestion {
+    display: grid;
+    gap: 4px;
+    margin-top: 6px;
+    font-size: 0.78rem;
+}
+
+.check-suggestion.none {
+    display: block;
+    color: #7b8ea3;
+}
+
+.check-suggestion-btn {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px;
+    justify-content: flex-start;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px dashed #1d8a4e;
+    background: #f1faf4;
+    color: #145c35;
+    font-size: 0.8rem;
+    text-align: left;
+}
+
+.check-suggestion-why {
+    color: #4c6b58;
+    font-size: 0.72rem;
+    font-weight: 400;
+}

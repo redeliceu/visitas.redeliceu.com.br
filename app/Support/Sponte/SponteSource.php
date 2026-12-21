@@ -45,4 +45,39 @@ class SponteSource
 
         return $contracts;
     }
+
+    /**
+     * Chaves com hash de cada contrato (D-067), pela view de chaves. Só é
+     * lida quando há segredo configurado.
+     *
+     * @return array<int, array{chave_nome_nasc: ?string, chave_nome: ?string, chave_tel1: ?string, chave_tel2: ?string, chave_email: ?string}>
+     */
+    public function keys(Unidade $unit): array
+    {
+        config(['database.connections.'.self::CONNECTION.'.database' => $unit->sponte_banco]);
+        DB::purge(self::CONNECTION);
+
+        try {
+            $rows = DB::connection(self::CONNECTION)
+                ->table((string) config('services.sponte.chaves_view'))
+                ->get(['contrato_id', 'chave_nome_nasc', 'chave_nome', 'chave_tel1', 'chave_tel2', 'chave_email']);
+        } finally {
+            DB::purge(self::CONNECTION);
+        }
+
+        $keys = [];
+        $text = fn (mixed $value): ?string => is_string($value) && $value !== '' ? $value : null;
+
+        foreach ($rows as $row) {
+            $keys[(int) $row->contrato_id] = [
+                'chave_nome_nasc' => $text($row->chave_nome_nasc),
+                'chave_nome' => $text($row->chave_nome),
+                'chave_tel1' => $text($row->chave_tel1),
+                'chave_tel2' => $text($row->chave_tel2),
+                'chave_email' => $text($row->chave_email),
+            ];
+        }
+
+        return $keys;
+    }
 }
