@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -87,6 +88,9 @@ class Desafio extends Model
     public const STATUS_ENCERRADO = 'encerrado';
 
     public const STATUS_CANCELADO = 'cancelado';
+
+    /** Fuso dos desafios: datas e horários escolhidos valem em Brasília. */
+    public const FUSO = 'America/Sao_Paulo';
 
     /** Janela de conferência entre o término e o resultado oficial (R-42). */
     public const JANELA_CONFERENCIA_HORAS = 24;
@@ -225,15 +229,43 @@ class Desafio extends Model
             return self::STATUS_ENCERRADO;
         }
 
-        if ($now->lessThan($this->inicio)) {
+        if ($now->lessThan($this->inicioInstante())) {
             return self::STATUS_AGENDADO;
         }
 
-        if ($this->terminou_em !== null || $now->greaterThan($this->fim)) {
+        if ($this->terminou_em !== null || $now->greaterThan($this->fimInstante())) {
             return self::STATUS_APURACAO;
         }
 
         return self::STATUS_ATIVO;
+    }
+
+    /**
+     * Início como instante real (UTC). `inicio` e `fim` guardam a hora de
+     * parede de Brasília escolhida no lançamento; os instantes (created_at,
+     * terminou_em, congelado_em) seguem em UTC.
+     */
+    public function inicioInstante(): CarbonImmutable
+    {
+        return self::instante($this->inicio);
+    }
+
+    /** Fim como instante real (UTC); ver inicioInstante(). */
+    public function fimInstante(): CarbonImmutable
+    {
+        return self::instante($this->fim);
+    }
+
+    /** Hora de parede de Brasília convertida para o instante em UTC. */
+    public static function instante(CarbonInterface $paredeBrasilia): CarbonImmutable
+    {
+        return CarbonImmutable::parse($paredeBrasilia->format('Y-m-d H:i:s'), self::FUSO)->utc();
+    }
+
+    /** Hoje (ou o dia de $now) em Brasília. */
+    public static function hojeBrasilia(?CarbonInterface $now = null): CarbonImmutable
+    {
+        return CarbonImmutable::instance($now ?? now())->setTimezone(self::FUSO)->startOfDay();
     }
 
     /** @return BelongsTo<User, $this> */

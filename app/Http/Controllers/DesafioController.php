@@ -162,6 +162,7 @@ class DesafioController extends Controller
         $individual = $request->input('tipo') === Desafio::TIPO_META_UNIDADE;
         // Retroativo (R-05): o início pode estar no passado, sem limite, e conta desde 00:00 daquele dia.
         $retroativo = $request->boolean('retroativo');
+        $hoje = Desafio::hojeBrasilia()->toDateString();
         $data = $request->validate([
             'tipo' => ['required', Rule::in(array_diff(Desafio::TIPOS, [Desafio::TIPO_MELHOR_VENDEDOR]))],
             'retroativo' => ['nullable', 'boolean'],
@@ -173,10 +174,11 @@ class DesafioController extends Controller
             'metas' => [Rule::requiredIf($individual), 'nullable', 'array'],
             'metas.*' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'alvo' => [Rule::requiredIf($request->input('tipo') === Desafio::TIPO_CORRIDA), 'nullable', 'integer', 'min:1', 'max:500'],
+            // "Hoje" é o dia em Brasília.
             'inicio' => $retroativo
-                ? ['required', 'date_format:Y-m-d', 'before_or_equal:today']
-                : ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
-            'fim' => ['required', 'date_format:Y-m-d', 'after_or_equal:inicio', 'after_or_equal:today'],
+                ? ['required', 'date_format:Y-m-d', 'before_or_equal:'.$hoje]
+                : ['required', 'date_format:Y-m-d', 'after_or_equal:'.$hoje],
+            'fim' => ['required', 'date_format:Y-m-d', 'after_or_equal:inicio', 'after_or_equal:'.$hoje],
             'pontos' => ['required', 'integer', Rule::in(array_keys(Desafio::TABELA_PONTOS))],
             'premio' => ['nullable', 'string', 'max:160'],
         ], [
@@ -210,9 +212,11 @@ class DesafioController extends Controller
         }
 
         // Sem retroativo, começa na hora da criação quando o início é hoje: nada anterior conta (R-04).
+        // `inicio` e `fim` guardam a hora de parede de Brasília.
         $inicio = Carbon::parse($data['inicio'])->startOfDay();
-        if (! $retroativo && $inicio->lessThan(now())) {
-            $inicio = now()->startOfMinute();
+        $agora = Carbon::parse(now()->setTimezone(Desafio::FUSO)->format('Y-m-d H:i:s'))->startOfMinute();
+        if (! $retroativo && $inicio->lessThan($agora)) {
+            $inicio = $agora;
         }
 
         $tipo = (string) $data['tipo'];
@@ -389,8 +393,8 @@ class DesafioController extends Controller
             'alvo' => $numbers ? $desafio->alvo : null,
             'pontos' => $desafio->pontos,
             'premio' => $desafio->premio,
-            'inicio' => $desafio->inicio->toIso8601String(),
-            'fim' => $desafio->fim->toIso8601String(),
+            'inicio' => $desafio->inicioInstante()->toIso8601String(),
+            'fim' => $desafio->fimInstante()->toIso8601String(),
             'status' => $status,
             'oficial' => $placar['oficial'],
             'congelado_em' => $desafio->congelado_em?->toIso8601String(),
@@ -503,12 +507,14 @@ class DesafioController extends Controller
             return [];
         }
 
-        $weekStart = $now->startOfWeek(CarbonInterface::MONDAY);
+        // Semana, dias e sequência contados em Brasília; os `em` são instantes em UTC.
+        $now = $now->setTimezone(Desafio::FUSO);
+        $weekStart = $now->startOfWeek(CarbonInterface::MONDAY)->startOfDay();
         $records = $this->scoreboard
-            ->enrollments($unitIds, $now->subDays(45)->startOfDay(), $now)
+            ->enrollments($unitIds, $now->subDays(45)->startOfDay()->utc(), $now->utc())
             ->filter(fn (array $record): bool => $record['vendedor_id'] !== null);
 
-        $week = $records->filter(fn (array $record): bool => $record['em'] >= $weekStart->toIso8601String());
+        $week = $records->filter(fn (array $record): bool => $record['em'] >= $weekStart->utc()->toIso8601String());
         $totals = $week->countBy(fn (array $record): int => (int) $record['vendedor_id']);
         $sellers = Vendedor::query()->with('unidade:id,nome')->findMany($totals->keys()->all())->keyBy('id');
         // Mais matrículas primeiro; no empate, ordem alfabética (estável).
@@ -570,7 +576,7 @@ class DesafioController extends Controller
     private function goals(CarbonImmutable $now): array
     {
         $units = Unidade::query()->where('ativo', true)->orderBy('nome')->get(['id', 'nome', 'meta_semanal', 'meta_mensal']);
-        $today = $now->toDateString();
+        $today = Desafio::hojeBrasilia($now)->toDateString();
         $campaigns = Campanha::query()
             ->whereIn('unidade_id', $units->modelKeys())
             ->whereDate('inicio', '<=', $today)
