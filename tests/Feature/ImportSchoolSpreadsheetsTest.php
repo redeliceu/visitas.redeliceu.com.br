@@ -8,6 +8,7 @@ use App\Models\Lead;
 use App\Models\LeadHistory;
 use App\Models\LeadStatus;
 use App\Models\Matricula;
+use App\Models\PlanilhaLinha;
 use App\Models\PlanilhaSincronizacao;
 use App\Models\Serie;
 use App\Models\Unidade;
@@ -855,6 +856,57 @@ class ImportSchoolSpreadsheetsTest extends TestCase
         $this->import($this->row(['STATUS' => 'Atendendo']));
         $this->assertSame($enrolled->id, $lead->fresh()->status_id);
         $this->assertSame(1, Lead::query()->count());
+    }
+
+    public function test_successful_sync_replaces_the_sheet_snapshot_with_every_row_read(): void
+    {
+        LeadStatus::query()->create(['nome' => 'Em contato']);
+        $this->travelTo(now()->setDate(2026, 12, 9)->setTime(10, 0));
+        $this->sheetRows = [
+            $this->row(['Data' => '2026-11-20', 'Data Visita' => '2026-12-08', 'STATUS' => 'Agendado']),
+            // Barrada na importação (sem contato), mas está na planilha.
+            $this->row(['Nome do Aluno' => 'Ana', 'Celular 1 Responsável (Mãe)' => '', 'Data Visita' => '2026-12-08', 'Atendente' => '']),
+        ];
+
+        $this->artisan('planilhas:importar-leads --dry-run')->assertSuccessful();
+        $this->assertSame(0, PlanilhaLinha::query()->count());
+
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $rows = PlanilhaLinha::query()->orderBy('linha')->get();
+        $this->assertSame([2, 3], $rows->pluck('linha')->all());
+        $this->assertSame('11988887777', $rows[0]->contato);
+        $this->assertSame('2026-11-20', $rows[0]->data_contato?->toDateString());
+        $this->assertSame('2026-12-08', $rows[0]->data_visita?->toDateString());
+        $this->assertSame('Agendado', $rows[0]->status);
+        $this->assertSame('Regina', Vendedor::query()->findOrFail($rows[0]->vendedor_id)->nome);
+        $this->assertNull($rows[1]->contato);
+        $this->assertNull($rows[1]->vendedor_id);
+        $this->assertSame('2026-12-09 10:00:00', $rows[0]->visita_vista_em?->toDateTimeString());
+
+        // Na leitura seguinte, a visita mantém quando foi vista; a apagada some.
+        $this->travelTo(now()->addHours(3));
+        $this->sheetRows = [$this->row(['Data' => '2026-11-20', 'Data Visita' => '2026-12-08', 'STATUS' => 'Agendado'])];
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+
+        $this->assertSame(1, PlanilhaLinha::query()->count());
+        $this->assertSame('2026-12-09 10:00:00', PlanilhaLinha::query()->sole()->visita_vista_em?->toDateTimeString());
+
+        // Data corrigida: é outra visita, vista agora.
+        $this->sheetRows = [$this->row(['Data' => '2026-11-20', 'Data Visita' => '2026-12-10'])];
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+        $this->assertSame('2026-12-09 13:00:00', PlanilhaLinha::query()->sole()->visita_vista_em?->toDateTimeString());
+    }
+
+    public function test_failed_download_keeps_the_previous_snapshot(): void
+    {
+        $this->sheetRows = [$this->row(['Data Visita' => '2024-01-05'])];
+        $this->artisan('planilhas:importar-leads')->assertSuccessful();
+        $this->assertSame(1, PlanilhaLinha::query()->count());
+
+        $this->driveStatus = 404;
+        $this->artisan('planilhas:importar-leads')->assertFailed();
+        $this->assertSame(1, PlanilhaLinha::query()->count());
     }
 
     /**

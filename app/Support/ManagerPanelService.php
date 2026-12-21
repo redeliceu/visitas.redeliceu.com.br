@@ -40,6 +40,7 @@ class ManagerPanelService
     public function __construct(
         private readonly CommercialReportService $reportService,
         private readonly AttendanceTimes $attendanceTimes,
+        private readonly SheetVisits $sheetVisits,
     ) {}
 
     /**
@@ -195,15 +196,35 @@ class ManagerPanelService
      */
     private function volumes(User $user, ?int $unitId, string $start, string $end): array
     {
-        $all = $this->reportService->build($user, $unitId, $start, $end)['all'];
+        $report = $this->reportService->build($user, $unitId, $start, $end);
+        $all = $report['all'];
 
         return [
             'leads' => (int) $all['leads'],
             'appointments' => (int) $all['appointments'],
-            'visits' => (int) $all['visits'],
+            'visits' => $this->visitCount($report['byUnit'], $start, $end),
             'sales' => (int) $all['sales'],
             'rematriculas' => $all['rematriculas'] === null ? null : (int) $all['rematriculas'],
         ];
+    }
+
+    /**
+     * Visitas pela "Data Visita" da planilha nas unidades com planilha (D-069);
+     * nas demais, as do sistema, como no relatório. O relatório e o dashboard
+     * continuam com a contagem do sistema.
+     *
+     * @param  array<int, array{unit_id: int, visits: int}>  $byUnit
+     */
+    private function visitCount(array $byUnit, string $start, string $end): int
+    {
+        $unitIds = array_map('intval', array_column($byUnit, 'unit_id'));
+        $sheetUnits = $this->sheetVisits->sheetUnitIds($unitIds);
+        $system = array_sum(array_map(
+            fn (array $row): int => in_array((int) $row['unit_id'], $sheetUnits, true) ? 0 : (int) $row['visits'],
+            $byUnit,
+        ));
+
+        return $system + $this->sheetVisits->visits($sheetUnits, $start, $end)->count();
     }
 
     /**
@@ -294,7 +315,7 @@ class ManagerPanelService
 
         $report = $this->reportService->build($user, $campaign->unidade_id, $start, $end);
         $result['sales'] = (int) $report['all']['sales'];
-        $result['visits'] = (int) $report['all']['visits'];
+        $result['visits'] = $this->visitCount($report['byUnit'], $start, $end);
 
         foreach ($report['bySeller'] as $row) {
             $result['sellers'][$row['seller_id']] = $row['sales'];
@@ -378,7 +399,8 @@ class ManagerPanelService
         $leads = $this->inPeriod(Lead::query(), $unitIds, $start, $end)->get(['id', 'vendedor_id']);
         $appointments = $this->inPeriod(Agendamento::query(), $unitIds, $start, $end)
             ->get(['id', 'vendedor_id', 'visita_id', 'status']);
-        $visits = $this->inPeriod(Visita::query(), $unitIds, $start, $end)
+        $sheetUnits = $this->sheetVisits->sheetUnitIds($unitIds);
+        $systemVisits = $this->inPeriod(Visita::query(), array_values(array_diff($unitIds, $sheetUnits)), $start, $end)
             ->with(['matriculaAtiva:id,visita_id', 'lead:id,vendedor_id,status_id'])
             ->get(['id', 'lead_id', 'vendedor_id', 'status']);
         $scheduledLeads = Agendamento::query()
@@ -393,10 +415,20 @@ class ManagerPanelService
         $enrolled = fn (Visita $visit): bool => in_array($visit->status, self::ENROLLED_VISIT_STATUSES, true)
             || $visit->matriculaAtiva !== null
             || ($enrolledStatus !== null && (int) $visit->lead?->status_id === (int) $enrolledStatus);
-        $visitSeller = fn (Visita $visit): int => (int) ($visit->vendedor_id ?? $visit->lead?->vendedor_id);
+        // Visitas pela "Data Visita" da planilha, com a atendente da linha (D-069);
+        // nas unidades sem planilha, as do sistema.
+        $visits = $systemVisits
+            ->map(fn (Visita $visit): array => [
+                'vendedor_id' => (int) ($visit->vendedor_id ?? $visit->lead?->vendedor_id),
+                'matriculado' => $enrolled($visit),
+            ])
+            ->toBase()
+            ->concat($this->sheetVisits->withSystemEnrollments($this->sheetVisits->visits($sheetUnits, $start, $end))
+                ->map(fn (array $visit): array => ['vendedor_id' => (int) $visit['vendedor_id'], 'matriculado' => $visit['matriculado']]))
+            ->values();
 
         // Taxas de um conjunto de registros: [avançaram, total].
-        $rates = function (Collection $leadSet, Collection $appointmentSet, Collection $visitSet) use ($scheduledLeads, $enrolled): array {
+        $rates = function (Collection $leadSet, Collection $appointmentSet, Collection $visitSet) use ($scheduledLeads): array {
             $due = $appointmentSet->where('status', '!=', 'Cancelado');
 
             return [
@@ -409,7 +441,7 @@ class ManagerPanelService
                     'total' => $due->count(),
                 ],
                 'matriculou' => [
-                    'feitos' => $visitSet->filter($enrolled)->count(),
+                    'feitos' => $visitSet->where('matriculado', true)->count(),
                     'total' => $visitSet->count(),
                 ],
             ];
@@ -425,7 +457,7 @@ class ManagerPanelService
         foreach ($sellers as $seller) {
             $leadSet = $leads->where('vendedor_id', $seller->id)->values();
             $appointmentSet = $appointments->where('vendedor_id', $seller->id)->values();
-            $visitSet = $visits->filter(fn (Visita $visit): bool => $visitSeller($visit) === $seller->id)->values();
+            $visitSet = $visits->where('vendedor_id', $seller->id)->values();
             $sold = (int) ($sales->get($seller->id)['sales'] ?? 0);
 
             // Vendedor desativado só aparece se teve movimento no período.
@@ -464,7 +496,7 @@ class ManagerPanelService
             'unassigned' => [
                 'leads' => $leads->whereNull('vendedor_id')->count(),
                 'appointments' => $appointments->whereNull('vendedor_id')->count(),
-                'visits' => $visits->filter(fn (Visita $visit): bool => $visitSeller($visit) === 0)->count(),
+                'visits' => $visits->where('vendedor_id', 0)->count(),
             ],
         ];
     }

@@ -451,7 +451,11 @@ class DesafioController extends Controller
                     'id' => $registro['id'],
                     'em' => $registro['em'],
                     'fonte' => $registro['fonte'],
-                    'aluno' => ($registro['fonte'] === ChallengeScoreboard::FONTE_PLANILHA ? $leadAlunos->get($registro['id']) : $alunos->get($registro['id'])) ?: 'Sem nome',
+                    'aluno' => (match ($registro['fonte']) {
+                        ChallengeScoreboard::FONTE_LINHA => $registro['aluno'] ?? null,
+                        ChallengeScoreboard::FONTE_PLANILHA => $leadAlunos->get($registro['id']),
+                        default => $alunos->get($registro['id']),
+                    }) ?: 'Sem nome',
                     'vendedor' => $registro['vendedor_id'] ? ($sellers->get($registro['vendedor_id']) ?? 'Vendedor') : 'Sem vendedor',
                 ])->values(),
             ])->values(),

@@ -30,6 +30,9 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Throwable;
 
+/**
+ * @phpstan-type SheetRow array{linha: int, data_contato: string|null, data_visita: string|null, vendedor_id: int|null, contato: string|null, aluno: string|null, status: string|null}
+ */
 class LegacyLeadImportService
 {
     /** @var array<string, array<string, bool|string>> */
@@ -100,7 +103,8 @@ class LegacyLeadImportService
      *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>,
      *     raw_value_warnings: list<string>,
      *     unmatched_series: array<string, int>,
-     *     sheet_enrollments: list<string|null>
+     *     sheet_enrollments: list<string|null>,
+     *     sheet_rows: list<SheetRow>
      * }
      */
     public function import(UploadedFile $file, int $unitId, ?int $userId = null): array
@@ -138,7 +142,8 @@ class LegacyLeadImportService
      *     failed_details: list<array{linha: int, motivo: string, responsavel: string|null, aluno: string|null, telefone: string|null, status: string|null}>,
      *     raw_value_warnings: list<string>,
      *     unmatched_series: array<string, int>,
-     *     sheet_enrollments: list<string|null>
+     *     sheet_enrollments: list<string|null>,
+     *     sheet_rows: list<SheetRow>
      * }
      */
     public function importFile(
@@ -281,6 +286,7 @@ class LegacyLeadImportService
                 'raw_value_warnings' => $rawValueWarnings,
                 'unmatched_series' => $unmatchedSeries,
                 'sheet_enrollments' => $sheetEnrollments,
+                'sheet_rows' => [],
             ];
 
             // Colégios que dividem a planilha só importam os próprios ciclos (D-052).
@@ -550,6 +556,9 @@ class LegacyLeadImportService
                 fn (string $text): bool => ! collect($ignored)->contains(fn (string $prefix): bool => str_starts_with($text, $prefix)),
             ));
 
+            // Retrato de todas as linhas lidas, inclusive as barradas (D-069).
+            $result['sheet_rows'] = $this->sheetRows($rows, $unitId, $unitCycles);
+
             return $result;
         };
 
@@ -570,6 +579,49 @@ class LegacyLeadImportService
         }
 
         return $result;
+    }
+
+    /**
+     * Uma entrada por linha lida da planilha, com o que a contagem de visitas
+     * pela "Data Visita" precisa (D-069). Linhas barradas na importação também
+     * entram, porque estão na planilha. Colégios que dividem a planilha ficam
+     * só com os próprios ciclos (D-052). A atendente é a da própria linha.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @param  list<int>  $unitCycles
+     * @return list<SheetRow>
+     */
+    private function sheetRows(array $rows, int $unitId, array $unitCycles): array
+    {
+        $cycles = new SheetCycles;
+        $sellers = $this->sellerIndex($unitId);
+        $text = fn (?string $value, int $length): ?string => $value === null || trim($value) === '' ? null : mb_substr(trim($value), 0, $length);
+        $snapshot = [];
+
+        foreach ($rows as $row) {
+            if ($unitCycles !== []) {
+                $cycleId = $row['fields']['ciclo_id'] ?? $cycles->fromSeries($row['serie_name']);
+
+                if (! in_array($cycleId, $unitCycles, true)) {
+                    continue;
+                }
+            }
+
+            $contact = $row['phones'][0] ?? ($row['email_key'] !== '' ? $row['email_key'] : null);
+            $sellerKey = $this->normalizeIdentity((string) $row['seller_name']);
+
+            $snapshot[] = [
+                'linha' => (int) $row['row_number'],
+                'data_contato' => $row['data']?->toDateString(),
+                'data_visita' => $row['visit_date']?->toDateString(),
+                'vendedor_id' => $sellerKey !== '' && isset($sellers[$sellerKey]) ? (int) $sellers[$sellerKey]->id : null,
+                'contato' => $text($contact, 191),
+                'aluno' => $text($row['student_name'], 255),
+                'status' => $text($row['status_name'], 100),
+            ];
+        }
+
+        return $snapshot;
     }
 
     /**
