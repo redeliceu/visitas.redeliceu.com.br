@@ -8,6 +8,7 @@ use App\Models\Lead;
 use App\Models\LeadStatus;
 use App\Models\Matricula;
 use App\Models\MatriculaAudit;
+use App\Models\PlanilhaSincronizacao;
 use App\Models\Unidade;
 use App\Models\Vendedor;
 use App\Models\Visita;
@@ -692,10 +693,60 @@ class ChallengeScoreboard
             });
         }
 
+        // Prazo de cada unidade: estende-se se a planilha estava com erro quando ele acabou.
+        $prazos = $this->unitDeadlines($unitIds, $prazo);
+
         // Sem registro de quando foi vista (reapuração sem correspondência), a visita conta.
-        [$inTime, $late] = $visits->partition(fn (array $visit): bool => $visit['vista_em'] === null || ! $visit['vista_em']->greaterThan($prazo));
+        [$inTime, $late] = $visits->partition(function (array $visit) use ($prazos, $prazo): bool {
+            $limite = array_key_exists($visit['unidade_id'], $prazos) ? $prazos[$visit['unidade_id']] : $prazo;
+
+            return $visit['vista_em'] === null || $limite === null || ! $visit['vista_em']->greaterThan($limite);
+        });
 
         return [$inTime->values(), $late->count()];
+    }
+
+    /**
+     * Prazo de lançamento por unidade. Se a importação da planilha estava com
+     * erro quando o prazo acabou (último registro de sincronização até o
+     * prazo com situação de erro), o prazo da unidade vai até a primeira
+     * importação bem-sucedida depois dele; sem ela ainda, não há limite (o
+     * congelamento já espera a planilha). Erros repetidos não geram registro
+     * novo, então o último registro representa o estado da planilha.
+     *
+     * @param  list<int>  $unitIds
+     * @return array<int, CarbonImmutable|null>
+     */
+    private function unitDeadlines(array $unitIds, CarbonImmutable $prazo): array
+    {
+        $prazos = [];
+
+        foreach ($unitIds as $unitId) {
+            $last = PlanilhaSincronizacao::query()
+                ->where('unidade_id', $unitId)
+                ->where('executada_em', '<=', $prazo)
+                ->orderByDesc('executada_em')
+                ->orderByDesc('id')
+                ->first(['id', 'situacao']);
+
+            if ($last?->situacao !== PlanilhaSincronizacao::SITUACAO_ERRO) {
+                $prazos[$unitId] = $prazo;
+
+                continue;
+            }
+
+            $ok = PlanilhaSincronizacao::query()
+                ->where('unidade_id', $unitId)
+                ->where('executada_em', '>', $prazo)
+                ->where('situacao', PlanilhaSincronizacao::SITUACAO_OK)
+                ->orderBy('executada_em')
+                ->orderBy('id')
+                ->first(['id', 'executada_em']);
+
+            $prazos[$unitId] = $ok === null ? null : CarbonImmutable::instance($ok->executada_em);
+        }
+
+        return $prazos;
     }
 
     /**
