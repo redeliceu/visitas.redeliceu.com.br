@@ -6,6 +6,7 @@ import FamilyDrawer from '@/components/visitas/FamilyDrawer';
 import PhoneCell from '@/components/visitas/PhoneCell';
 import RecordModal, { Field } from '@/components/visitas/RecordModal';
 import VisitLayout from '@/components/visitas/VisitLayout';
+import { dateLabel } from '@/lib/dates';
 import type { Auth } from '@/types/auth';
 
 /**
@@ -14,6 +15,12 @@ import type { Auth } from '@/types/auth';
  */
 
 type Unit = { id: number; nome: string };
+type Suggestion = {
+    contrato_id: number;
+    data_matricula: string | null;
+    situacao: string | null;
+    criterio: 'nome_nasc' | 'contato';
+};
 type Check = {
     id: number;
     lead_id: number;
@@ -30,6 +37,8 @@ type Check = {
     dias: number;
     conferido_em: string | null;
     conferido_por: string | null;
+    sponte_contrato_id: number | null;
+    sugestoes?: Suggestion[];
 };
 type Props = {
     auth: Auth;
@@ -40,8 +49,63 @@ type Props = {
     motivos: string[];
     diasAlerta: number;
     conferidasDias: number;
+    sugestoesAtivas: boolean;
 };
 type View = 'pendentes' | 'conferidas';
+
+/**
+ * Sugestão do contrato do Sponte (D-067): o sistema só sugere; a baixa é do
+ * vendedor, com um clique.
+ */
+function SuggestionList({
+    suggestions,
+    busy,
+    onConfirm,
+}: {
+    suggestions: Suggestion[];
+    busy: boolean;
+    onConfirm: (contractId: number) => void;
+}) {
+    if (suggestions.length === 0) {
+        return (
+            <small className="check-suggestion none">
+                Nenhum contrato do Sponte encontrado.
+            </small>
+        );
+    }
+
+    return (
+        <div className="check-suggestion">
+            <small>
+                {suggestions.length === 1
+                    ? 'Possível contrato no Sponte:'
+                    : `${suggestions.length} possíveis contratos no Sponte:`}
+            </small>
+            {suggestions.map((item) => (
+                <button
+                    className="btn btn-secondary check-suggestion-btn"
+                    disabled={busy}
+                    key={item.contrato_id}
+                    onClick={() => onConfirm(item.contrato_id)}
+                    title="Confirmar que é esta matrícula"
+                    type="button"
+                >
+                    <i className="fas fa-link" aria-hidden="true" /> Contrato{' '}
+                    {item.contrato_id}
+                    {item.data_matricula
+                        ? ` · ${dateLabel(item.data_matricula)}`
+                        : ''}
+                    {item.situacao ? ` · ${item.situacao}` : ''}
+                    <span className="check-suggestion-why">
+                        {item.criterio === 'nome_nasc'
+                            ? 'nome e nascimento batem'
+                            : 'nome e contato batem'}
+                    </span>
+                </button>
+            ))}
+        </div>
+    );
+}
 
 export default function Conferencia({
     auth,
@@ -52,6 +116,7 @@ export default function Conferencia({
     motivos,
     diasAlerta,
     conferidasDias,
+    sugestoesAtivas,
 }: Props) {
     const [view, setView] = useState<View>('pendentes');
     const [fichaLeadId, setFichaLeadId] = useState<number | null>(null);
@@ -67,11 +132,13 @@ export default function Conferencia({
     const rows = view === 'pendentes' ? pendentes : conferidas;
     const late = pendentes.filter((row) => row.dias > diasAlerta).length;
 
-    function confirm(row: Check) {
+    function confirm(row: Check, contractId: number | null = null) {
         setBusyId(row.id);
         router.patch(
             `/matriculas/conferencia/${row.id}`,
-            { situacao: 'no_sponte' },
+            contractId === null
+                ? { situacao: 'no_sponte' }
+                : { situacao: 'no_sponte', sponte_contrato_id: contractId },
             { preserveScroll: true, onFinish: () => setBusyId(null) },
         );
     }
@@ -222,6 +289,18 @@ export default function Conferencia({
                                             Aguardando conferência
                                         </span>
                                     )}
+                                    {view === 'pendentes' &&
+                                        sugestoesAtivas && (
+                                            <SuggestionList
+                                                busy={busyId === row.id}
+                                                onConfirm={(contractId) =>
+                                                    confirm(row, contractId)
+                                                }
+                                                suggestions={
+                                                    row.sugestoes ?? []
+                                                }
+                                            />
+                                        )}
                                 </td>
                                 <td className="check-actions">
                                     {view === 'pendentes' && (

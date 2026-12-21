@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\SponteMatricula;
 use App\Models\Unidade;
+use App\Support\Sponte\SponteKeys;
 use App\Support\Sponte\SponteSource;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -55,6 +56,7 @@ class SyncSponteEnrollments extends Command
             }
 
             $this->printTotals($unit, $contracts, $year);
+            $contracts = $this->withKeys($source, $unit, $contracts);
 
             if ($dryRun) {
                 continue;
@@ -75,6 +77,37 @@ class SyncSponteEnrollments extends Command
         }
 
         return $failed ? self::FAILURE : self::SUCCESS;
+    }
+
+    /**
+     * Junta as chaves com hash (D-067). Falha na view de chaves não impede a
+     * contagem: os contratos seguem sem chave e a conferência fica manual.
+     *
+     * @param  list<array<string, mixed>>  $contracts
+     * @return list<array<string, mixed>>
+     */
+    private function withKeys(SponteSource $source, Unidade $unit, array $contracts): array
+    {
+        if (! SponteKeys::enabled()) {
+            return $contracts;
+        }
+
+        try {
+            $keys = $source->keys($unit);
+        } catch (Throwable $exception) {
+            report($exception);
+            $this->warn("{$unit->nome}: chaves de conferência indisponíveis (view de chaves).");
+
+            return $contracts;
+        }
+
+        $empty = ['chave_nome_nasc' => null, 'chave_nome' => null, 'chave_tel1' => null, 'chave_tel2' => null, 'chave_email' => null];
+        $this->line('  chaves: '.count($keys).' contratos');
+
+        return array_map(
+            fn (array $contract): array => $contract + ($keys[$contract['contrato_id']] ?? $empty),
+            $contracts,
+        );
     }
 
     private function markFailure(Unidade $unit, string $message, bool $dryRun): void

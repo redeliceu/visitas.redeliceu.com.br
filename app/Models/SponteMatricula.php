@@ -13,6 +13,9 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $contrato_id
  * @property ?int $aluno_id
  * @property ?int $tipo
+ * @property ?string $data_matricula
+ * @property ?string $situacao
+ * @property ?string $chave_nome_nasc
  */
 class SponteMatricula extends Model
 {
